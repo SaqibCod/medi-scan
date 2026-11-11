@@ -368,7 +368,17 @@ export function adminStats(over: Record<string, unknown> = {}) {
 /** Serves the stats endpoint, or refuses it, and records the ranges that were asked for. */
 export async function adminStatsEndpoint(
   page: Page,
-  options: { body?: Record<string, unknown>; status?: number; ranges?: string[] } = {},
+  options: {
+    /**
+     * A function is read on every request, so a test can change what the endpoint returns
+     * without unrouting and re-routing. That matters here: the dashboard refetches on its
+     * own, and swapping routes underneath a request in flight is a race that passes alone
+     * and fails under load.
+     */
+    body?: Record<string, unknown> | (() => Record<string, unknown>);
+    status?: number;
+    ranges?: string[];
+  } = {},
 ) {
   await page.route(`${API}/api/admin/stats*`, (route: Route) => {
     const days = new URL(route.request().url()).searchParams.get("days") ?? "";
@@ -392,7 +402,9 @@ export async function adminStatsEndpoint(
     return route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify(options.body ?? adminStats()),
+      body: JSON.stringify(
+        typeof options.body === "function" ? options.body() : (options.body ?? adminStats()),
+      ),
     });
   });
 }

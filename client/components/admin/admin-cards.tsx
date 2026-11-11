@@ -146,6 +146,18 @@ export function AdminCards({ stats }: { stats: AdminStats }) {
         */}
         {stats.chat.numberStops > 0 && (
           <p className="ms-admincard__note ms-admincard__note--warn">
+            {/*
+              A warning dot beside full-strength text, not coloured text.
+
+              D4 asks for "the warning colour", and the literal reading fails twice over.
+              `--status-warn` measures 4.15:1 against the light theme's white card — under
+              the 4.5:1 that AA wants of body text — and the token's own entry in
+              `tokens.json` describes it as the pulsing status *dot*, "always beside the
+              word", never as a text colour. Colour alone would carry the meaning either
+              way, which is its own failure. The dot keeps the hue where it is legible, the
+              sentence stays readable, and the line still catches the eye.
+            */}
+            <span className="ms-admincard__warndot" aria-hidden="true" />
             {COPY.chat.numberStops(count(stats.chat.numberStops))}
           </p>
         )}

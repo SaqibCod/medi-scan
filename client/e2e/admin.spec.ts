@@ -52,19 +52,30 @@ test.describe("who gets in", () => {
     await expect(page.getByRole("heading", { name: /Sign in to see the dashboard/ })).toBeVisible();
   });
 
-  test("the Admin link is in the nav for an admin and absent for a user", async ({ page }) => {
+  test("the Admin link is in the nav for an admin and absent for a user", async ({
+    page,
+    viewport,
+  }) => {
     await googleStub(page);
     await authEndpoints(page, { role: "ADMIN" });
     await backendUp(page);
     await startSignedIn(page);
 
+    // On a phone the nav lives in the menu sheet, so that is where the link has to be
+    // looked for — the desktop bar is not rendered at all below `lg`.
+    const phone = (viewport?.width ?? 0) < 700;
+    const openNav = async () => {
+      if (phone) await page.getByRole("button", { name: "Open menu" }).click();
+      return page.getByRole("navigation", { name: "Main" });
+    };
+
     await page.goto("/");
-    const nav = page.getByRole("navigation", { name: "Main" });
-    await expect(nav.getByRole("link", { name: "Admin" })).toBeVisible();
+    await expect((await openNav()).getByRole("link", { name: "Admin" })).toBeVisible();
 
     // And on the dashboard itself the tag replaces it, so nothing is said twice.
     await page.goto("/admin");
-    await expect(nav.getByRole("link", { name: "Admin" })).toHaveCount(0);
+    await expect((await openNav()).getByRole("link", { name: "Admin" })).toHaveCount(0);
+    if (phone) await page.keyboard.press("Escape");
     await expect(page.getByText("Admin", { exact: true }).first()).toBeVisible();
   });
 });
@@ -115,17 +126,21 @@ test.describe("the dashboard", () => {
   });
 
   test("shows the number-guard line only once an answer has been stopped", async ({ page }) => {
-    await adminStatsEndpoint(page);
+    // One route, a body that changes. Unrouting and re-routing mid-test raced the
+    // dashboard's own refetch and failed under parallel workers while passing alone.
+    let stops = 0;
+    await adminStatsEndpoint(page, {
+      body: () =>
+        adminStats({
+          chat: { answers: 140, cacheHits: 31, declined: 9, notInContext: 14, numberStops: stops },
+        }),
+    });
+
     await page.goto("/admin");
     await expect(page.getByRole("heading", { name: /Usage dashboard/ })).toBeVisible();
     await expect(page.getByText(/stopped by the number guard/)).toHaveCount(0);
 
-    await page.unroute(`**/api/admin/stats*`);
-    await adminStatsEndpoint(page, {
-      body: adminStats({
-        chat: { answers: 140, cacheHits: 31, declined: 9, notInContext: 14, numberStops: 2 },
-      }),
-    });
+    stops = 2;
     await page.getByRole("button", { name: "Refresh now" }).click();
 
     await expect(page.getByText("2 stopped by the number guard")).toBeVisible();

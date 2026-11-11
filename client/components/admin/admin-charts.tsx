@@ -22,14 +22,25 @@ import { ADMIN_COPY } from "@/lib/copy";
  * the theme toggle repaints without React, and animation is left at Recharts' `"auto"`,
  * which switches itself off under `prefers-reduced-motion`.
  *
- * <strong>Neither chart is the accessible version of itself.</strong> Both point at the
- * "Daily numbers as a table" disclosure below, which holds the same figures as text, and
- * the SVG is hidden from assistive technology rather than read out as a list of numbers
- * with no headings.
+ * <strong>Neither chart is the accessible version of itself.</strong> Both are named, both
+ * keep the arrow-key navigation Recharts' accessibility layer provides, and both point at
+ * the "Daily numbers as a table" disclosure below, which holds the same figures as text and
+ * is the alternative a reader who wants the numbers should be sent to.
  */
 
 const TICK = { fill: "var(--ink-3)", fontSize: 11, fontFamily: "var(--font-mono)" };
 const AXIS_LINE = { stroke: "var(--line)" };
+
+/**
+ * The chart's accessible name.
+ *
+ * Recharts gives the surface `role="application"` and `tabIndex=0` when its accessibility
+ * layer is on, and an anonymous `application` is about the least helpful thing a screen
+ * reader can meet. Naming it, and saying in the same breath where the plain numbers are,
+ * turns it from an obstacle into a choice.
+ */
+const CHART_LABEL = (title: string) =>
+  `${title}. A bar chart. Use the arrow keys to read each day, or open the "${ADMIN_COPY.table.title}" disclosure below for the same figures as text.`;
 
 /** Fewer labels on a phone: 14 dates do not fit in 390px and Recharts overlaps them. */
 function tickInterval(points: number, compact: boolean): number {
@@ -55,9 +66,15 @@ function ChartFrame({
         <div className="ms-adminchart__legend">{legend}</div>
       </div>
 
-      {/* `aria-hidden` plus the pointer below: the numbers are reachable as a real table, so
-          a screen reader is sent there instead of through an unlabelled SVG. */}
-      <div className="ms-adminchart__plot" aria-hidden="true">
+      {/*
+        Not `aria-hidden`. It was, and that was a real defect rather than a tidy shortcut:
+        Recharts' accessibility layer puts `tabindex="0"` and `role="application"` on the
+        surface, so hiding the wrapper produced an element a keyboard user could tab into
+        and a screen reader insisted did not exist. axe calls it `aria-hidden-focus` and it
+        is right. The chart is named instead, and it keeps the arrow-key navigation Recharts
+        gives it for free.
+      */}
+      <div className="ms-adminchart__plot">
         <ResponsiveContainer width="100%" height={220}>
           {children}
         </ResponsiveContainer>
@@ -122,7 +139,11 @@ export function CallsChart({
       legend={<LegendKey colour="var(--accent)" label={copy.series} />}
       tableId={tableId}
     >
-      <BarChart data={data} margin={{ top: 16, right: 8, bottom: 0, left: -16 }}>
+      <BarChart
+        data={data}
+        margin={{ top: 16, right: 8, bottom: 0, left: -16 }}
+        aria-label={CHART_LABEL(copy.title)}
+      >
         <CartesianGrid stroke="var(--line)" vertical={false} />
         <XAxis
           dataKey="label"
@@ -180,7 +201,11 @@ export function ReportsChart({
       }
       tableId={tableId}
     >
-      <BarChart data={data} margin={{ top: 16, right: 8, bottom: 0, left: -16 }}>
+      <BarChart
+        data={data}
+        margin={{ top: 16, right: 8, bottom: 0, left: -16 }}
+        aria-label={CHART_LABEL(copy.title)}
+      >
         <CartesianGrid stroke="var(--line)" vertical={false} />
         <XAxis
           dataKey="label"

@@ -41,9 +41,22 @@ export function AdminTable({ stats, id }: { stats: AdminStats; id: string }) {
         <span className="t-meta text-ink-3">{copy.rows(rows.length)}</span>
       </summary>
 
-      {/* Scrolls inside its own card on a phone. The page itself never scrolls sideways,
-          which is what `--02` shows and what the e2e test asserts. */}
-      <div className="ms-tablewrap">
+      {/*
+        Scrolls inside its own card on a phone. The page itself never scrolls sideways,
+        which is what `--02` shows and what the e2e test asserts.
+
+        `tabIndex` and the region role are what make that scrolling reachable without a
+        mouse. Fourteen columns do not fit in 390px, and a scroll container with nothing
+        focusable inside it is a part of the page a keyboard user simply cannot reach —
+        axe calls it `scrollable-region-focusable`. Naming the region keeps the new tab
+        stop from being an anonymous one.
+      */}
+      <div
+        className="ms-tablewrap"
+        tabIndex={0}
+        role="region"
+        aria-label={`${copy.title}, scrollable`}
+      >
         <table className="ms-trendtable">
           <caption className="sr-only">{copy.caption}</caption>
           <thead>

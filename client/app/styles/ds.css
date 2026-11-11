@@ -56,6 +56,10 @@
 .ms-tabs { display: inline-flex; gap: 4px; padding: 4px; border-radius: var(--radius-pill); background: var(--surface-2); }
 .ms-tabs--block { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); width: 100%; }
 .ms-tab { height: 36px; padding: 0 18px; border-radius: var(--radius-pill); border: 0; background: transparent; color: var(--ink-2); font: 500 13px/1 var(--font-sans); cursor: pointer; }
+/* A finger gets the 44px the design system asks for; a mouse keeps the 36px pill the
+   mockups draw. `pointer: coarse` is the honest test — it is the input device that makes a
+   small target hard to hit, not the width of the window. */
+@media (pointer: coarse) { .ms-tab { height: 44px; } }
 .ms-tab[aria-selected="true"] { background: var(--solid); color: var(--on-solid); }
 
 /* Checkbox */
@@ -429,7 +433,10 @@ html, body { transition: background-color .3s ease, color .3s ease; }
 .ms-admincard__value { margin-top: 10px; font: var(--numeral-l-weight) var(--numeral-l-size)/var(--numeral-l-line) var(--font-sans); letter-spacing: var(--numeral-l-track); color: var(--ink); font-variant-numeric: tabular-nums; }
 .ms-admincard__unit { font: var(--body-weight) var(--body-size)/var(--body-line) var(--font-sans); letter-spacing: 0; color: var(--ink-3); }
 .ms-admincard__note { margin-top: auto; padding-top: 12px; font: var(--body-s-weight) var(--body-s-size)/var(--body-s-line) var(--font-sans); color: var(--ink-2); }
-.ms-admincard__note--warn { color: var(--status-warn); }
+/* Full-strength ink, with the warning carried by the dot beside it: `--status-warn` is a
+   4.15:1 dot colour, not a 4.5:1 text colour, and colour alone is never the only signal. */
+.ms-admincard__note--warn { display: flex; align-items: center; gap: 8px; color: var(--ink); }
+.ms-admincard__warndot { flex-shrink: 0; width: 8px; height: 8px; border-radius: var(--radius-pill); background: var(--status-warn); }
 
 /* One bar, three jobs: the cap meter and the two proportional lists. */
 .ms-adminbar { position: relative; height: 6px; margin-top: 14px; border-radius: var(--radius-pill); background: var(--surface-2); overflow: hidden; }
