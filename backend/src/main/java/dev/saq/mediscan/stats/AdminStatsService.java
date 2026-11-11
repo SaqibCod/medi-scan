@@ -60,12 +60,33 @@ public class AdminStatsService {
 					long llmCalls = calls.getOrDefault(date, 0L);
 					AdminStatsQuery.DailyStatsRow row = dailyStats.get(date);
 					return row == null
-							? new AdminStats.DayStats(date, llmCalls, 0, 0, 0, 0, 0, 0)
+							? new AdminStats.DayStats(date, llmCalls, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
 							: new AdminStats.DayStats(date, llmCalls, row.inputTokens(), row.outputTokens(),
 									row.reportsCreated(), row.reportsFailed(), row.rateLimitRejections(),
-									row.maskingConflicts());
+									row.maskingConflicts(), row.chatAnswers(), row.chatCacheHits(),
+									row.chatDeclined(), row.chatNotInContext(), row.chatNumberStops(),
+									row.ocrLowConfidenceValues());
 				})
 				.toList();
+
+		// Summed from the zero-filled entries above rather than read again with SUM(): these
+		// are the same rows the dashboard's "daily numbers" table shows, so a total can never
+		// disagree with the column it is a total of (LLD 2).
+		long answers = 0;
+		long cacheHits = 0;
+		long declined = 0;
+		long notInContext = 0;
+		long numberStops = 0;
+		long ocrLowConfidenceValues = 0;
+		for (AdminStats.DayStats day : dayEntries) {
+			answers += day.chatAnswers();
+			cacheHits += day.chatCacheHits();
+			declined += day.chatDeclined();
+			notInContext += day.chatNotInContext();
+			numberStops += day.chatNumberStops();
+			ocrLowConfidenceValues += day.ocrLowConfidenceValues();
+		}
+		AdminStats.Chat chat = new AdminStats.Chat(answers, cacheHits, declined, notInContext, numberStops);
 
 		Map<ReportErrorCode, Long> failuresByCode = new LinkedHashMap<>();
 		for (AdminStatsQuery.FailureRow row : query.failuresByCode(from, to)) {
@@ -92,7 +113,9 @@ public class AdminStatsService {
 				failuresByCode,
 				avgProcessingMsBySource,
 				new AdminStats.Users(totalUsers, activeUsers),
-				new AdminStats.ActiveReports(activeReports.guest(), activeReports.user()));
+				new AdminStats.ActiveReports(activeReports.guest(), activeReports.user()),
+				chat,
+				ocrLowConfidenceValues);
 	}
 
 	private int resolveDays(Integer daysParam) {

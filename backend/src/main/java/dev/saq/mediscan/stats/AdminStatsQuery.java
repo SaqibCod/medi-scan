@@ -32,10 +32,21 @@ public class AdminStatsQuery {
 				.list();
 	}
 
+	/**
+	 * One row per day that has one, with every counter the table holds.
+	 *
+	 * <p>The five {@code chat_*} columns (phase 5) and {@code ocr_low_confidence_values}
+	 * (phase 4) were written from the day they were added and read by nobody until contract
+	 * 2.7. They come back on this query rather than a second one because the range totals are
+	 * summed from these same rows: one read means the totals on the page and the rows in its
+	 * "daily numbers" table cannot tell different stories.
+	 */
 	public List<DailyStatsRow> dailyStats(LocalDate from, LocalDate to) {
 		return jdbc.sql("""
 				SELECT day, input_tokens, output_tokens, reports_created, reports_failed,
-				       rate_limit_rejections, masking_conflicts
+				       rate_limit_rejections, masking_conflicts,
+				       chat_answers, chat_cache_hits, chat_declined, chat_not_in_context,
+				       chat_number_stops, ocr_low_confidence_values
 				  FROM daily_stats
 				 WHERE day BETWEEN :from AND :to
 				""")
@@ -48,7 +59,13 @@ public class AdminStatsQuery {
 						rs.getLong("reports_created"),
 						rs.getLong("reports_failed"),
 						rs.getLong("rate_limit_rejections"),
-						rs.getLong("masking_conflicts")))
+						rs.getLong("masking_conflicts"),
+						rs.getLong("chat_answers"),
+						rs.getLong("chat_cache_hits"),
+						rs.getLong("chat_declined"),
+						rs.getLong("chat_not_in_context"),
+						rs.getLong("chat_number_stops"),
+						rs.getLong("ocr_low_confidence_values")))
 				.list();
 	}
 
@@ -110,7 +127,9 @@ public class AdminStatsQuery {
 	}
 
 	public record DailyStatsRow(LocalDate day, long inputTokens, long outputTokens, long reportsCreated,
-			long reportsFailed, long rateLimitRejections, long maskingConflicts) {
+			long reportsFailed, long rateLimitRejections, long maskingConflicts, long chatAnswers,
+			long chatCacheHits, long chatDeclined, long chatNotInContext, long chatNumberStops,
+			long ocrLowConfidenceValues) {
 	}
 
 	public record FailureRow(String code, long total) {

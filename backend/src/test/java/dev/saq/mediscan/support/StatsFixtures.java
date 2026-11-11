@@ -59,6 +59,39 @@ public class StatsFixtures {
 				.update();
 	}
 
+	/**
+	 * The phase 4 and phase 5 counters on the same row, written separately.
+	 *
+	 * <p>A second method rather than six more parameters on {@link #dailyStats}: every
+	 * existing caller cares about tokens and reports and none of them care about chat, and
+	 * the columns default to zero, so the two can be set independently on the same day.
+	 */
+	public void chatAndOcrStats(LocalDate day, int chatAnswers, int chatCacheHits, int chatDeclined,
+			int chatNotInContext, int chatNumberStops, int ocrLowConfidenceValues) {
+		jdbc.sql("""
+				INSERT INTO daily_stats
+				    (day, chat_answers, chat_cache_hits, chat_declined, chat_not_in_context,
+				     chat_number_stops, ocr_low_confidence_values)
+				VALUES (:day, :chatAnswers, :chatCacheHits, :chatDeclined, :chatNotInContext,
+				        :chatNumberStops, :ocrLowConfidenceValues)
+				ON CONFLICT (day) DO UPDATE SET
+				    chat_answers = excluded.chat_answers,
+				    chat_cache_hits = excluded.chat_cache_hits,
+				    chat_declined = excluded.chat_declined,
+				    chat_not_in_context = excluded.chat_not_in_context,
+				    chat_number_stops = excluded.chat_number_stops,
+				    ocr_low_confidence_values = excluded.ocr_low_confidence_values
+				""")
+				.param("day", day)
+				.param("chatAnswers", chatAnswers)
+				.param("chatCacheHits", chatCacheHits)
+				.param("chatDeclined", chatDeclined)
+				.param("chatNotInContext", chatNotInContext)
+				.param("chatNumberStops", chatNumberStops)
+				.param("ocrLowConfidenceValues", ocrLowConfidenceValues)
+				.update();
+	}
+
 	public void failure(LocalDate day, String code, int count) {
 		jdbc.sql("""
 				INSERT INTO daily_failure (day, code, count) VALUES (:day, :code, :count)
