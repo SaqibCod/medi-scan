@@ -126,7 +126,7 @@ The full list of codes is in section 8.
 
 **New tabs and returning visits (Google auto sign-in)**
 - **Auto sign-in:** a tab with no refresh token asks Google Identity Services for an ID token with auto sign-in turned on (`auto_select: true`). If the user signed in before and is still logged into Google, Google returns a token without a click. The client then calls `POST /api/auth/google` as usual.
-- **Separate families:** each tab gets its own refresh token family. Tabs never share a refresh token, so tabs can't race each other on refresh.
+- **Separate families:** each tab gets its own refresh token family. Tabs never share a refresh token, so tabs can't race each other on refresh — including a duplicated tab, which drops the token it inherits before using it (dataflow 3.3). Without that the two tabs would rotate one token, the second would present an already-used one, and reuse detection would correctly sign both out.
 - **When auto sign-in doesn't happen:** for example, the browser doesn't support it, Google has paused the prompt, or there are several Google accounts. The tab continues as a guest and shows the normal "Sign in with Google" button.
 - **Waiting for sign-in:** while sign-in is being checked, the client waits up to about 2 seconds before making report calls, so a report opened in a new tab isn't fetched as a guest and wrongly returns 404.
 
