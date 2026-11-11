@@ -413,3 +413,66 @@ html, body { transition: background-color .3s ease, color .3s ease; }
   .ms-notenough { grid-template-columns: minmax(0, 1fr); padding: 32px 24px; }
   .ms-notenough__art { display: none; }
 }
+
+/* --- Admin dashboard (7d) ------------------------------------------------- */
+
+.ms-adminhead { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 24px; }
+.ms-adminhead__controls { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
+.ms-adminhead__meta { font-variant-numeric: tabular-nums; }
+
+/* Six cards on a twelve-column grid: the cap card takes half the row, as `--01` shows. */
+.ms-admincards { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; }
+.ms-admincard { grid-column: span 4; display: flex; flex-direction: column; min-height: 150px; padding: 20px 22px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); }
+.ms-admincard--wide { grid-column: span 6; }
+.ms-admincard__label { font: var(--eyebrow-weight) var(--eyebrow-size)/var(--eyebrow-line) var(--font-mono); letter-spacing: var(--eyebrow-track); text-transform: uppercase; color: var(--ink-3); }
+.ms-admincard__value { margin-top: 10px; font: var(--numeral-l-weight) var(--numeral-l-size)/var(--numeral-l-line) var(--font-sans); letter-spacing: var(--numeral-l-track); color: var(--ink); font-variant-numeric: tabular-nums; }
+.ms-admincard__unit { font: var(--body-weight) var(--body-size)/var(--body-line) var(--font-sans); letter-spacing: 0; color: var(--ink-3); }
+.ms-admincard__note { margin-top: auto; padding-top: 12px; font: var(--body-s-weight) var(--body-s-size)/var(--body-s-line) var(--font-sans); color: var(--ink-2); }
+.ms-admincard__note--warn { color: var(--status-warn); }
+
+/* One bar, three jobs: the cap meter and the two proportional lists. */
+.ms-adminbar { position: relative; height: 6px; margin-top: 14px; border-radius: var(--radius-pill); background: var(--surface-2); overflow: hidden; }
+.ms-adminbar__fill { position: absolute; inset: 0 auto 0 0; border-radius: var(--radius-pill); background: var(--accent); }
+.ms-adminbar--warn .ms-adminbar__fill { background: var(--status-warn); }
+.ms-adminbar--cap[data-warn="true"] .ms-adminbar__fill { background: var(--status-warn); }
+
+.ms-admingrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 16px; }
+
+.ms-adminchart, .ms-adminlist, .ms-adminerror { padding: 22px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); }
+.ms-adminchart__head, .ms-adminlist__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 12px; }
+.ms-adminchart__plot { margin-top: 12px; }
+.ms-adminchart__legend { display: flex; flex-wrap: wrap; gap: 14px; }
+.ms-adminchart__key { display: inline-flex; align-items: center; gap: 7px; font: 400 12px/1 var(--font-sans); color: var(--ink-2); }
+.ms-adminchart__swatch { width: 9px; height: 9px; border-radius: 2px; }
+
+.ms-adminlist__rows { display: flex; flex-direction: column; gap: 14px; margin-top: 18px; }
+.ms-adminrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 16px; row-gap: 6px; }
+.ms-adminrow__label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; min-width: 0; }
+.ms-adminrow__count { grid-row: 1 / span 2; align-self: center; font-variant-numeric: tabular-nums; }
+.ms-adminrow .ms-adminbar { grid-column: 1; margin-top: 0; }
+
+.ms-admintable { border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); }
+.ms-admintable__summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 56px; padding: 0 22px; cursor: pointer; list-style: none; }
+.ms-admintable__summary::-webkit-details-marker { display: none; }
+.ms-admintable[open] .ms-admintable__summary { border-bottom: 1px solid var(--line); }
+.ms-admintable .ms-tablewrap { margin: 0; padding: 0 22px 22px; }
+.ms-admintable .ms-trendtable th[scope="col"] { white-space: nowrap; padding-right: 20px; }
+.ms-admintable .ms-trendtable td { padding-right: 20px; font-variant-numeric: tabular-nums; }
+
+/* Reserve the height the content will take, so nothing moves when it arrives. */
+.ms-skeleton { display: block; border-radius: var(--radius-sm); background: var(--surface-2); }
+.ms-skeleton--label { width: 40%; height: 11px; }
+.ms-skeleton--value { width: 55%; height: 34px; margin-top: 12px; }
+.ms-skeleton--note { width: 72%; height: 13px; margin-top: auto; }
+.ms-skeleton--chart { height: 248px; }
+
+@media (max-width: 900px) {
+  .ms-adminhead { flex-direction: column; align-items: stretch; }
+  .ms-adminhead__controls { align-items: stretch; }
+  .ms-adminhead__meta { text-align: left; }
+  .ms-admincards { grid-template-columns: minmax(0, 1fr); }
+  .ms-admincard, .ms-admincard--wide { grid-column: span 1; min-height: 0; }
+  .ms-admingrid { grid-template-columns: minmax(0, 1fr); }
+  .ms-admintable__summary { padding: 0 18px; }
+  .ms-admintable .ms-tablewrap { padding: 0 18px 18px; }
+}

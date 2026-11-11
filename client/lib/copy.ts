@@ -502,3 +502,138 @@ export const TRENDS_COPY = {
   /** A marker reached by URL that has no numeric points at all. */
   emptyMarker: "No numeric values for this test yet.",
 } as const;
+
+/**
+ * The admin dashboard (`admin-dashboard--01` and `--02`, 7d LLD 3).
+ *
+ * <strong>Every string here describes a count.</strong> Nothing on this page names a report,
+ * a user or a value, and there is no wording available for one — the response it renders
+ * carries only numbers (contract 6). The footer says so to the one person who sees the page,
+ * because a dashboard is exactly where someone would later think to add "just the ids".
+ */
+export const ADMIN_COPY = {
+  eyebrow: "Admin",
+  headline: "Usage dashboard.",
+  headlineFaint: "Counts only, no report contents.",
+
+  ranges: [7, 14, 30, 90] as const,
+  rangeLabel: (days: number) => `${days} days`,
+  refresh: "Refresh now",
+  /** The one place a date is deliberately not the reader's own time zone (LLD 3). */
+  updated: (seconds: number) => `updated ${seconds} s ago`,
+
+  cards: {
+    llm: {
+      label: "AI calls today",
+      ofCap: (cap: string) => `of ${cap} daily cap`,
+      used: (percent: string, countdown: string) =>
+        `${percent}% used · resets at midnight UTC, in ${countdown}`,
+    },
+    reports: {
+      label: "Reports created",
+      failed: (failed: string, percent: string) => `${failed} failed (${percent}%) in this range`,
+    },
+    users: {
+      label: "Users",
+      active: (n: string) => `${n} active in the last 7 days`,
+    },
+    stored: {
+      label: "Reports stored now",
+      split: (guest: string, user: string) => `${guest} guest · ${user} signed-in`,
+    },
+    rateLimited: {
+      label: "Rate-limited requests",
+      conflicts: (n: string) => `${n} masking conflicts in this range`,
+    },
+    /** D4: not in the mockup, styled like the cards that are. */
+    chat: {
+      label: "Chat",
+      answersUnit: "answers",
+      breakdown: (cacheHits: string, declined: string, notInContext: string) =>
+        `${cacheHits} from cache · ${declined} declined · ${notInContext} not covered`,
+      /** Shown in the warning colour, and only when it is not zero. */
+      numberStops: (n: string) => `${n} stopped by the number guard`,
+    },
+  },
+
+  charts: {
+    llm: { title: "AI calls per day", series: "AI calls", cap: (cap: string) => `Daily cap ${cap}` },
+    reports: { title: "Reports per day", finished: "Finished", failed: "Failed" },
+  },
+
+  failures: {
+    title: "Failed reports by reason",
+    total: (n: string) => `${n} total`,
+    none: "No failed reports in this range.",
+  },
+
+  /**
+   * The admin wording for a failure code, which is not the reader's wording.
+   *
+   * `FAILURES[code].short` explains to someone whose own report failed; these name the
+   * mechanism for someone deciding whether a rise matters. "Model output invalid twice" is
+   * the right level of detail here and the wrong one there.
+   */
+  failureReason: {
+    UNREADABLE: "Couldn't read text",
+    NO_RESULTS_FOUND: "No lab values found",
+    EXTRACTION_FAILED: "Model output invalid twice",
+    DOCUMENT_TOO_LONG: "Over the length limit",
+    LLM_UNAVAILABLE: "AI provider down",
+    CAPACITY: "Daily cap hit mid-job",
+    INTERRUPTED: "Server restarted",
+  } as Record<string, string>,
+
+  processing: {
+    title: "Average processing time",
+    bySource: "by source",
+    none: "No processed reports in this range.",
+    sourceLabel: { PDF: "PDF", IMAGE: "Photo", TEXT: "Pasted text", SAMPLE: "Sample" } as Record<
+      string,
+      string
+    >,
+    /** Mockup note, shown only while no photo has been processed in the range. */
+    noPhotos:
+      "Photo uploads have no data in this range. They appear once there's at least one processed photo.",
+    /** D4: the OCR safety number, on the card where photo timings are read. */
+    ocrUnclear: (n: string) => `${n} values marked unclear after OCR in this range`,
+  },
+
+  table: {
+    title: "Daily numbers as a table",
+    rows: (n: number) => (n === 1 ? "1 row" : `${n} rows`),
+    /** Named so the charts can point at it as their accessible alternative. */
+    caption: "Every counter for each day in the range, newest first. All dates are UTC.",
+    columns: {
+      date: "Date",
+      llmCalls: "AI calls",
+      inputTokens: "Input tokens",
+      outputTokens: "Output tokens",
+      reportsCreated: "Reports",
+      reportsFailed: "Failed",
+      rateLimitRejections: "Rate-limited",
+      maskingConflicts: "Masking conflicts",
+      chatAnswers: "Chat answers",
+      chatCacheHits: "Cache hits",
+      chatDeclined: "Declined",
+      chatNotInContext: "Not covered",
+      chatNumberStops: "Guard stops",
+      ocrLowConfidenceValues: "OCR unclear",
+    },
+  },
+
+  footer:
+    "This page shows totals only. It never shows report contents, report IDs or user names. All dates are UTC.",
+
+  error: {
+    title: "Couldn't load the numbers.",
+    body: "The stats endpoint didn't answer. Nothing is wrong with the data — try again.",
+    retry: "Try again",
+  },
+
+  /** D2: a guest gets the same card Account and Trends use, with admin wording. */
+  signedOut: {
+    headline: "Sign in to see the dashboard.",
+    body: "The usage dashboard is for admins. Sign in with an admin account to open it. Everything it shows is a count — it never holds report contents.",
+  },
+} as const;
