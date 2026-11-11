@@ -29,13 +29,30 @@ vi.mock("@/lib/env", async (importOriginal) => ({
   GOOGLE_CLIENT_ID: "test-client-id.apps.googleusercontent.com",
 }));
 
+/**
+ * The header reads the path to decide between the Admin tag and the Admin link (7d D1).
+ *
+ * Mocked outright rather than spread over the real module: re-exporting the original brings
+ * back a `useRouter` that wants an app-router context this render has no way to provide.
+ */
+let pathname = "/";
+const routerPush = vi.fn();
+vi.mock("next/navigation", () => ({
+  usePathname: () => pathname,
+  useRouter: () => ({ push: routerPush, replace: routerPush, refresh: routerPush, prefetch: () => {} }),
+  useSearchParams: () => new URLSearchParams(),
+}));
+
+/** Which role the refresh call hands back, so one harness can serve all three visitors. */
+let signedInRole: "USER" | "ADMIN" = "USER";
+
 function tokenResponse() {
   return {
     accessToken: "access-1",
     accessTokenExpiresAt: new Date(Date.now() + 900_000).toISOString(),
     refreshToken: "refresh-1",
     refreshTokenExpiresAt: new Date(Date.now() + 7 * 86_400_000).toISOString(),
-    user: { id: "u1", displayName: "Saq", role: "USER", createdAt: "2026-10-02T09:30:00Z" },
+    user: { id: "u1", displayName: "Saq", role: signedInRole, createdAt: "2026-10-02T09:30:00Z" },
   };
 }
 
@@ -88,6 +105,8 @@ beforeEach(() => {
   resetAuthChannelForTests();
   resetBackendStatusForTests();
   installFakeGoogle();
+  pathname = "/";
+  signedInRole = "USER";
   // Routed by URL, and building a fresh Response each time: a Response body can only be
   // read once, and the header's health check would otherwise drink the refresh's.
   fetchMock = vi.fn((url: string) =>
@@ -154,6 +173,55 @@ describe("a signed-in visitor", () => {
     await screen.findByRole("link", { name: /your account/ });
 
     expect(within(nav()).getByRole("link", { name: "Trends" })).toHaveAttribute("href", "/trends");
+  });
+});
+
+describe("an admin (7d D1)", () => {
+  beforeEach(() => {
+    window.sessionStorage.setItem(REFRESH_STORAGE_KEY, "refresh-0");
+    signedInRole = "ADMIN";
+  });
+
+  it("gets an Admin link in the nav, everywhere but the dashboard itself", async () => {
+    renderHeader();
+    await screen.findByRole("link", { name: /your account/ });
+
+    expect(within(nav()).getByRole("link", { name: "Admin" })).toHaveAttribute("href", "/admin");
+    expect(screen.queryByText("Admin")).toBe(within(nav()).getByRole("link", { name: "Admin" }));
+  });
+
+  it("gets the tag beside the wordmark on the dashboard, and no link repeating it", async () => {
+    pathname = "/admin";
+    renderHeader();
+    await screen.findByRole("link", { name: /your account/ });
+
+    expect(within(nav()).queryByRole("link", { name: "Admin" })).not.toBeInTheDocument();
+    expect(screen.getByText("Admin")).toBeInTheDocument();
+  });
+});
+
+describe("a signed-in visitor who is not an admin", () => {
+  beforeEach(() => {
+    window.sessionStorage.setItem(REFRESH_STORAGE_KEY, "refresh-0");
+  });
+
+  // Not protection — the API enforces the role — but a link that leads to a 403 is a
+  // worse answer than no link.
+  it("is never shown the Admin link or the tag, on any page", async () => {
+    pathname = "/admin";
+    renderHeader();
+    await screen.findByRole("link", { name: /your account/ });
+
+    expect(screen.queryByText("Admin")).not.toBeInTheDocument();
+  });
+});
+
+describe("a guest", () => {
+  it("is never shown the Admin link", async () => {
+    renderHeader();
+    await screen.findByRole("button", { name: "Sign in with Google" });
+
+    expect(screen.queryByText("Admin")).not.toBeInTheDocument();
   });
 });
 

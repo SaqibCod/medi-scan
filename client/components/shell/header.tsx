@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 
 import { AuthSlot } from "@/components/auth/auth-slot";
-import { StatusPill, ThemeToggle } from "@/components/ds";
+import { StatusPill, Tag, ThemeToggle } from "@/components/ds";
 import { useNotices } from "@/components/notices/notice-provider";
 import { useAuth } from "@/lib/auth/provider";
 import { pillStatus } from "@/lib/backend-status";
@@ -24,9 +25,14 @@ export function Header() {
   const { backend } = useNotices();
   const { theme, toggle } = useThemeChoice();
   const { user } = useAuth();
+  const pathname = usePathname();
 
   const status = pillStatus(backend.state);
-  const links = headerLinks(user !== null);
+  const admin = user?.role === "ADMIN";
+  // On `/admin` the tag beside the wordmark says where you are, so the nav link would only
+  // repeat it (D1). Everywhere else the link is how an admin gets here.
+  const onAdminPage = pathname === "/admin";
+  const links = headerLinks(user !== null, admin && !onAdminPage);
 
   return (
     <header className="sticky top-0 z-30 border-b border-line bg-bar backdrop-blur-(--blur-bar)">
@@ -36,6 +42,10 @@ export function Header() {
             page sideways. */}
         <div className="flex h-[72px] items-center gap-space-4 lg:gap-space-7">
           <Wordmark className="shrink-0 text-ink" />
+
+          {/* Mockup `admin-dashboard--01`: the tag sits beside the wordmark and says which
+              page this is, for the one person who can see it. */}
+          {admin && onAdminPage && <Tag>Admin</Tag>}
 
           <nav aria-label="Main" className="hidden lg:block">
             <ul className="flex items-center gap-space-5">

@@ -58,4 +58,6 @@ export const queryKeys = {
   trends: ["trends"] as const,
   trendMarkers: ["trends", "markers"] as const,
   trend: (marker: string) => ["trends", "marker", marker] as const,
+  /** Keyed by range, so switching tabs shows the new range's numbers and not the old ones. */
+  adminStats: (days: number) => ["admin", "stats", days] as const,
 };
