@@ -418,11 +418,12 @@ html, body { transition: background-color .3s ease, color .3s ease; }
 
 .ms-adminhead { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 24px; }
 .ms-adminhead__controls { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
+.ms-adminhead__tabs { display: flex; align-items: center; gap: 12px; }
 .ms-adminhead__meta { font-variant-numeric: tabular-nums; }
 
 /* Six cards on a twelve-column grid: the cap card takes half the row, as `--01` shows. */
 .ms-admincards { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; }
-.ms-admincard { grid-column: span 4; display: flex; flex-direction: column; min-height: 150px; padding: 20px 22px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); }
+.ms-admincard { grid-column: span 3; display: flex; flex-direction: column; min-height: 150px; padding: 20px 22px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); }
 .ms-admincard--wide { grid-column: span 6; }
 .ms-admincard__label { font: var(--eyebrow-weight) var(--eyebrow-size)/var(--eyebrow-line) var(--font-mono); letter-spacing: var(--eyebrow-track); text-transform: uppercase; color: var(--ink-3); }
 .ms-admincard__value { margin-top: 10px; font: var(--numeral-l-weight) var(--numeral-l-size)/var(--numeral-l-line) var(--font-sans); letter-spacing: var(--numeral-l-track); color: var(--ink); font-variant-numeric: tabular-nums; }
@@ -446,10 +447,13 @@ html, body { transition: background-color .3s ease, color .3s ease; }
 .ms-adminchart__swatch { width: 9px; height: 9px; border-radius: 2px; }
 
 .ms-adminlist__rows { display: flex; flex-direction: column; gap: 14px; margin-top: 18px; }
-.ms-adminrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 16px; row-gap: 6px; }
-.ms-adminrow__label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; min-width: 0; }
-.ms-adminrow__count { grid-row: 1 / span 2; align-self: center; font-variant-numeric: tabular-nums; }
-.ms-adminrow .ms-adminbar { grid-column: 1; margin-top: 0; }
+/* Label top left, count hard right, bar beneath the label. Every cell placed by hand:
+   auto-placement put the count first on the row, which read as a left-hand column of
+   numbers with the names pushed to the right — the mirror image of the mockup. */
+.ms-adminrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto; column-gap: 16px; row-gap: 7px; }
+.ms-adminrow__label { grid-column: 1; grid-row: 1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; min-width: 0; }
+.ms-adminrow .ms-adminbar { grid-column: 1; grid-row: 2; margin-top: 0; }
+.ms-adminrow__count { grid-column: 2; grid-row: 1 / span 2; align-self: center; font-variant-numeric: tabular-nums; }
 
 .ms-admintable { border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); }
 .ms-admintable__summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 56px; padding: 0 22px; cursor: pointer; list-style: none; }
@@ -469,6 +473,12 @@ html, body { transition: background-color .3s ease, color .3s ease; }
 @media (max-width: 900px) {
   .ms-adminhead { flex-direction: column; align-items: stretch; }
   .ms-adminhead__controls { align-items: stretch; }
+  /* `--02` gives the four tabs the full width and drops the refresh button to the next
+     line. Sharing one row costs the 44px button plus its gap, which is exactly what forces
+     "7 days" to wrap to "7" over "days" — and then pushes the page sideways. */
+  .ms-adminhead__tabs { flex-wrap: wrap; justify-content: flex-end; row-gap: 10px; }
+  .ms-adminhead__tabs .ms-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); width: 100%; }
+  .ms-adminhead__tabs .ms-tab { white-space: nowrap; }
   .ms-adminhead__meta { text-align: left; }
   .ms-admincards { grid-template-columns: minmax(0, 1fr); }
   .ms-admincard, .ms-admincard--wide { grid-column: span 1; min-height: 0; }

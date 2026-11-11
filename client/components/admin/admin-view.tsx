@@ -171,7 +171,7 @@ function Head({
       </div>
 
       <div className="ms-adminhead__controls">
-        <div className="flex items-center gap-space-3">
+        <div className="ms-adminhead__tabs">
           <Tabs
             label="Range"
             items={RANGES.map((range) => ({
