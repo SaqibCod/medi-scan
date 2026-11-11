@@ -175,9 +175,15 @@ function card(label: string) {
   return within(element as HTMLElement);
 }
 
-/** The heading renders while the numbers are still in flight, so it is not "loaded". */
+/**
+ * Waits for the numbers themselves.
+ *
+ * Not the heading, which renders while the request is still in flight — and not the footer
+ * either, which the loading skeleton now also renders (invisibly) to reserve its height.
+ * A figure that only exists once the response has arrived is the only honest signal.
+ */
 async function loaded() {
-  return screen.findByText(/never shows report contents/);
+  return screen.findByText("18 guest · 95 signed-in");
 }
 
 beforeEach(() => {

@@ -476,6 +476,8 @@ html, body { transition: background-color .3s ease, color .3s ease; }
 .ms-skeleton--value { width: 55%; height: 34px; margin-top: 12px; }
 .ms-skeleton--note { width: 72%; height: 13px; margin-top: auto; }
 .ms-skeleton--chart { height: 248px; }
+.ms-skeleton--list { height: 300px; }
+.ms-skeleton--summary { width: 60%; height: 18px; }
 
 @media (max-width: 900px) {
   .ms-adminhead { flex-direction: column; align-items: stretch; }
