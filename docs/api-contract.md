@@ -2,7 +2,7 @@
 
 This document defines the HTTP API between the Next.js client and the Spring Boot backend. It matches the v3 project plan and the data flow design. If the code and this document disagree, fix one of them before merging.
 
-**Version:** 2.6 (chat: three clarifications to 4.4; no shape change)
+**Version:** 2.7 (admin: the chat and OCR counters become readable)
 
 ---
 
@@ -819,17 +819,31 @@ Returns aggregated usage numbers for the admin dashboard. It contains counts onl
       "reportsCreated": 64,
       "reportsFailed": 5,
       "rateLimitRejections": 9,
-      "maskingConflicts": 3
+      "maskingConflicts": 3,
+      "chatAnswers": 12,
+      "chatCacheHits": 3,
+      "chatDeclined": 1,
+      "chatNotInContext": 2,
+      "chatNumberStops": 0,
+      "ocrLowConfidenceValues": 4
     }
   ],
   "failuresByCode": { "UNREADABLE": 3, "EXTRACTION_FAILED": 1, "NO_RESULTS_FOUND": 1 },
   "avgProcessingMsBySource": { "PDF": 6200, "TEXT": 4100, "SAMPLE": 3900 },
   "users": { "total": 37, "activeLast7Days": 12 },
-  "activeReports": { "guest": 18, "user": 95 }
+  "activeReports": { "guest": 18, "user": 95 },
+  "chat": { "answers": 140, "cacheHits": 31, "declined": 9, "notInContext": 14, "numberStops": 1 },
+  "ocrLowConfidenceValues": 22
 }
 ```
 
 `avgProcessingMsBySource` only has a key for source types with at least one processed report in range. `IMAGE` appears once an image report has been processed, which is possible from Phase 4 on.
+
+**Chat counters.** `chat` holds the five chat counters summed over the range, and each day in `days[]` carries the same five as `chatAnswers`, `chatCacheHits`, `chatDeclined`, `chatNotInContext` and `chatNumberStops`. They are counts of how answers finished, nothing else: no question, answer, report id or page slug is counted, stored or returned. `answers` counts every finished answer, `cacheHits` the subset served from the answer cache, `declined` the diagnosis and treatment questions the model turned down, `notInContext` the questions the report and the curated pages don't cover, and `numberStops` the answers the number guard stopped because they quoted a number that isn't on the report. A non-zero `numberStops` is a safety signal, not an error count.
+
+**OCR counter.** `ocrLowConfidenceValues` is the number of values that kept their printed text but were given `flag: "UNKNOWN"` and `numericValue: null` because OCR read them below the confidence threshold (4.2). It is summed over the range, with the same figure per day in `days[].ocrLowConfidenceValues`.
+
+Both groups are zero-filled like the rest of `days[]`: a day with no activity reports zeros, never a missing field.
 
 **Errors:**
 - `401 AUTH_REQUIRED`, `401 TOKEN_EXPIRED`, `401 TOKEN_INVALID`.
@@ -1076,11 +1090,25 @@ export interface AdminStats {
     reportsFailed: number;
     rateLimitRejections: number;
     maskingConflicts: number;
+    chatAnswers: number;
+    chatCacheHits: number;
+    chatDeclined: number;
+    chatNotInContext: number;
+    chatNumberStops: number;
+    ocrLowConfidenceValues: number;
   }[];
   failuresByCode: Record<string, number>;
   avgProcessingMsBySource: Partial<Record<SourceType, number>>;
   users: { total: number; activeLast7Days: number };
   activeReports: { guest: number; user: number };
+  chat: {
+    answers: number;
+    cacheHits: number;
+    declined: number;
+    notInContext: number;
+    numberStops: number;
+  };
+  ocrLowConfidenceValues: number;
 }
 
 // ---- Errors ----
@@ -1140,6 +1168,13 @@ export interface ProblemDetail {
 ---
 
 ## 11. Changelog
+
+**2.7 (admin)**
+- **New field `chat` on `GET /api/admin/stats` (6, 9.1):** `{ answers, cacheHits, declined, notInContext, numberStops }`, summed over the range.
+- **New field `ocrLowConfidenceValues` (6, 9.1):** the number of values OCR read too unclearly to flag, summed over the range.
+- **Six new fields on each `days[]` entry (6, 9.1):** `chatAnswers`, `chatCacheHits`, `chatDeclined`, `chatNotInContext`, `chatNumberStops` and `ocrLowConfidenceValues`, zero-filled like every other per-day field.
+- **Nothing was counted that wasn't already.** The counters have been written since Phase 4 (`ocr_low_confidence_values`) and Phase 5 (the five `chat_*` columns); until now no endpoint read them, which is why Phase 4's and Phase 5's designs both deferred the change to here. Adding fields is a compatible change (9.2), so no client has to change to keep working.
+- **Still counts only.** The chat counters say how answers finished, never what was asked or answered, and chat text reaches no column, response or log.
 
 **2.6 (chat)**
 - **No shape changes.** No endpoint, field, enum, error code or SSE event changed. `POST /api/reports/{id}/chat` (4.4) is built in Phase 5 exactly as it was already specified: the event order `meta`, `token`…, `sources`, `done`, an `error` event replacing `sources` and `done` on a mid-stream failure, the `: ping` keep-alive, and the six before-the-stream error codes as JSON Problem Details.

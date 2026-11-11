@@ -197,11 +197,31 @@ export interface AdminStats {
     reportsFailed: number;
     rateLimitRejections: number;
     maskingConflicts: number;
+    chatAnswers: number;
+    chatCacheHits: number;
+    chatDeclined: number;
+    chatNotInContext: number;
+    chatNumberStops: number;
+    ocrLowConfidenceValues: number;
   }[];
   failuresByCode: Record<string, number>;
   avgProcessingMsBySource: Partial<Record<SourceType, number>>;
   users: { total: number; activeLast7Days: number };
   activeReports: { guest: number; user: number };
+  /**
+   * How chat answers finished over the range — counts only. Nothing here records what was
+   * asked or answered. `numberStops` is the safety one: answers the number guard stopped
+   * because they quoted a figure that is not on the report.
+   */
+  chat: {
+    answers: number;
+    cacheHits: number;
+    declined: number;
+    notInContext: number;
+    numberStops: number;
+  };
+  /** Values OCR read too unclearly to flag, so they kept their text and lost their number. */
+  ocrLowConfidenceValues: number;
 }
 
 // ---- Errors ----

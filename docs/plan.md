@@ -321,8 +321,12 @@ If a request carries both, the bearer token wins and the session token is ignore
 - average processing time per source type
 - counts of masking conflicts
 - rate-limit rejections per day
+- how chat answers finished: answers, cache hits, declines, questions the content doesn't cover, and the answers the number guard stopped
+- how many values OCR read too unclearly to flag
 
-It reads only aggregated counts. It never shows report content, ids of other users' reports, or user names.
+The last two groups are the safety numbers. A rising count of guard stops or unclear values is the first sign that a prompt or the OCR install has drifted, and without a page to show them nobody would see it.
+
+It reads only aggregated counts. It never shows report content, ids of other users' reports, or user names. Chat is no exception: the counters record how an answer finished and nothing about what was asked or said.
 
 ---
 
@@ -581,7 +585,7 @@ NEXT_PUBLIC_GOOGLE_CLIENT_ID=<same web client id>
 
 Phase 7 is split into 7a to 7d (see item 8), and **7a and 7b are built before phases 4 and 5**. The frontend foundation — tokens, components, the shell, the API client — is what every later screen is drawn on, and OCR and chat both need a UI to be worth anything. Building it now also means the design system is ported once, against the design docs, rather than retrofitted onto screens that already exist. 7b follows immediately because it is what turns that foundation into something a visitor can actually use, and because OCR and chat both hang off screens it builds: the upload panel and the report page.
 
-The remaining order is **7a → 7b → Phase 4 → Phase 5 → 7c → 7d → Phase 8**. Deployment is Phase 8 and nothing before it. **The current phase is 7c (accounts in the browser).**
+The remaining order is **7a → 7b → Phase 4 → Phase 5 → 7c → 7d → Phase 8**. Deployment is Phase 8 and nothing before it. **The current phase is 7d (admin dashboard and polish), the last one before deployment.**
 
 1. **Foundation (Phase 1) — done:**
    - Monorepo setup.
@@ -624,8 +628,8 @@ The remaining order is **7a → 7b → Phase 4 → Phase 5 → 7c → 7d → Pha
 8. **Frontend (Phase 7),** split into four parts. The design system (`docs/design-system/`) and the approved mockups (`docs/ui/`) are the reference for all four.
    - **7a — Foundation — done:** design tokens and the two themes, the 19 design-system components, the app shell, the API client, the lazy guest session, the backend wake check, banners, inline notices and toasts, the six system screens, and the privacy page. Low-level design: `docs/phase-7a-lld.md`.
    - **7b — The product — done:** landing page, the upload panel, samples, report processing, the results and failed states, and the biomarker explainer page. Low-level design: `docs/phase-7b-lld.md`.
-   - **7c — Accounts — current:** Sign in with Google, auto sign-in, token refresh, cross-tab logout, the duplicated-tab guard, the CSP entries Google needs, My reports, Account, and Trends. The sign-in control is Google's own rendered button (4.9). Low-level design: `docs/phase-7c-lld.md`.
-   - **7d — Admin and polish:** the admin dashboard, the accessibility pass, performance, SEO and metadata.
+   - **7c — Accounts — done:** Sign in with Google, auto sign-in, token refresh, cross-tab logout, the duplicated-tab guard, the CSP entries Google needs, My reports, Account, and Trends. The sign-in control is Google's own rendered button (4.9). Low-level design: `docs/phase-7c-lld.md`.
+   - **7d — Admin and polish — current:** the admin dashboard (4.12), the accessibility pass, performance, SEO and metadata, and the polish and leftovers from the earlier phases. It also makes the chat and OCR counters readable, which is the one backend change in the phase and the only one left in Phase 7. Low-level design: `docs/phase-7d-lld.md`.
 
    The chat UI is built with Phase 5, on the report page from 7b.
 9. **Deploy and harden (Phase 8):**
