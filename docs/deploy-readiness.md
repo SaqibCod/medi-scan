@@ -2,28 +2,47 @@
 
 What has to be true before Phase 8, and what is true today. **Nothing has been deployed.**
 
-Written at the end of Phase 7d (`docs/phase-7d-lld.md` section 7). Statuses are
-**blocker** (Phase 8 cannot start), **decision** (needs an answer from the owner), or
-**known limit** (accepted, but say it out loud in the README).
+Written at the end of Phase 7d (`docs/phase-7d-lld.md` section 7).
+
+## How to read this
+
+Four kinds of entry, kept apart on purpose — "done", "nobody has checked yet" and "we
+decided not to" are three different things and a single list blurs them.
+
+| | Meaning |
+|---|---|
+| **A. Done in 7d** | Built, measured and committed. Section 8. |
+| **B. Outstanding manual verification** | Needs a person. Nothing is being claimed about it. Section 9. |
+| **C. Deferred polish** | A real finding, diagnosed, deliberately not acted on yet. Section 10. |
+| **D. Phase 8 prerequisites** | Must be true before deployment. Sections 1–7, and the decisions in 11. |
+
+**Phase 7d is not complete.** Section 9 is why.
 
 ---
 
-## 1. Biomarker pages — BLOCKER
+## 1. Biomarker pages, and production chat — BLOCKER
 
-All **21** pages in `client/content/biomarkers/` have `reviewedOn: null`.
-
-Production chat serves only reviewed pages (Phase 5 C5), so on a production profile the RAG
-index would be empty and every general question would answer "not in your report" — the app
-would look broken rather than careful.
-
-Nothing in the app can mark a page reviewed; it is a person's judgement written into the
-frontmatter. **The owner reviews them.** Until then this blocks Phase 8.
+All **21** pages in `client/content/biomarkers/` have `reviewedOn: null` (verified by count,
+not assumed).
 
 | | |
 |---|---|
 | Pages | 21 |
-| Reviewed | 0 |
+| Reviewed | **0** |
 | What "reviewed" means | a person has read the page against its listed sources and set `reviewedOn` |
+
+Production chat serves only reviewed pages (Phase 5 C5), so on a production profile the RAG
+index would be **empty** and every general question would answer "not in your report" — the
+app would look broken rather than careful.
+
+**Do not enable production RAG or chat against an unreviewed or empty index.** This is not a
+performance preference; it is the difference between an assistant grounded in curated content
+and one with nothing to be grounded in. The index being empty is the *safe* failure of the
+Phase 5 design, and shipping chat in that state would spend the safety and keep none of the
+benefit.
+
+Nothing in the app can mark a page reviewed; it is a person's judgement written into the
+frontmatter. **The owner reviews them.** Until then this blocks Phase 8.
 
 ---
 
@@ -134,7 +153,7 @@ score look better.
 
 ---
 
-## 8. Found during Phase 7d
+## 8. A — Done in Phase 7d
 
 **The `/reports` cold-load layout shift of 0.168 — found, diagnosed and fixed.**
 
@@ -171,7 +190,59 @@ is reserved — the pattern `/account` already used, which is why that page alwa
 Cold-load CLS now, every route: `/` 0.0018 · `/privacy` 0.0018 · biomarker 0.0018 ·
 `/reports` 0.0018 · `/trends` 0.0000 · `/admin` 0.0018 · `/account` 0.0000.
 
-**Visual sweep: the helix oversizes every card it decorates.** Recorded, not changed.
+---
+
+### Test totals, reconciled
+
+From a full run under the JSON reporter, which is the only output that accounts for every
+test rather than summarising. **604 = 601 + 3, and nothing is unaccounted for.**
+
+| | chromium | mobile | total |
+|---|---|---|---|
+| Discovered | 341 | 263 | **604** |
+| Executed | 338 | 263 | **601** |
+| Passed | 338 | 263 | **601** |
+| Skipped | 3 | 0 | **3** |
+| Failed | 0 | 0 | **0** |
+| Flaky | 0 | 0 | **0** |
+
+The three skipped are the phone-only chat tests in `report.spec.ts` (264, 284, 309), behind
+`test.skip(viewport.width > 700)`. They are the complement of a viewport guard, not dead
+tests: they run and pass on the `mobile` project, where that guard is false.
+
+An earlier line-reporter run read "596 passed, 3 skipped", five short of 604. That figure
+could not be reproduced and is superseded by the run above, which balances exactly. The
+lesson kept: read counts from the JSON reporter, not from the tail of a buffered summary.
+
+---
+
+## 9. B — Outstanding manual verification
+
+**The NVDA screen-reader walkthrough has not been run.** `docs/accessibility.md` §3.2,
+eleven rows: landmarks, headings, the skip link, status announcements while a report
+processes, the chat stream, flag words on result rows, chart alternatives, the admin table,
+dialogs, and an upload error.
+
+**This is what keeps Phase 7d open.** Everything automated passes — 204 axe runs with zero
+violations at any impact level, and 14 keyboard, target-size, zoom and title checks — but no
+machine can tell you what a screen reader actually says. Until a person runs it, the
+screen-reader claims in `docs/accessibility.md` are about markup rather than about what is
+heard, and that document says so where someone will read it.
+
+It is **not** a Phase 8 blocker on its own; it is a Phase 7d completion condition.
+
+**`account.test.tsx` failed once and has not been reproduced.** One failure of "shows the
+profile, the counts, and what is kept" in a full run on 2026-11-11. It has passed every run
+since — alone, repeated three times, and in the full suite. Documented rather than closed:
+if it returns, investigate cross-file interference rather than dismissing it again.
+
+---
+
+## 10. C — Deferred polish
+
+**The helix oversizes every card it decorates.** Found in the 7d visual sweep. Diagnosed,
+measured, and deliberately **not changed**: it is a shared component across four separately
+approved screens, and the effect on all four should be reviewed together before it moves.
 
 `Helix` defaults to 560×860. Both `.ms-signincard__art` (`min-height: 260px`) and
 `.ms-emptyreports__art` (`min-height: 220px`) are stretched by it, so the cards come out
@@ -191,23 +262,26 @@ mockups show) rather than letting the component default decide. It is a shared c
 across four approved screens, so it is raised here for a decision instead of being changed
 during a sweep.
 
-**`account.test.tsx` failed once and has not failed since.** One failure of
-"shows the profile, the counts, and what is kept" in a full run on 2026-11-11; it has passed
-every run since, alone and in the suite. Recorded rather than closed. If it returns, the
-suspicion is cross-file interference rather than the component.
-
-**The NVDA walkthrough has not been run** — `docs/accessibility.md` §3.2. Eleven rows, a
-person and a screen reader. Not a Phase 8 blocker, but accessibility is not finished until it
-is done, and the document says so.
-
 ---
 
-## 9. Decisions needed before Phase 8
+## 11. D — Decisions needed before Phase 8
 
-1. **Biomarker page review** (section 1). The blocker.
+1. **Biomarker page review, and whether production chat may be enabled** (section 1).
+   The blocker. Chat stays off until the index has reviewed content in it.
 2. **Indexing policy.** The root layout sets `robots: { index: false }` for the whole site —
    "a demo built for synthetic data has no business ranking for medical queries" — while
    `plan.md` 4.7 describes the biomarker pages as an SEO surface and `robots.ts` allows `/`
    and emits a sitemap. Both cannot be true. Nothing was changed in 7d.
-3. **Gate unit and date accuracy?** (section 4.)
-4. **`/reports` layout shift** — **fixed in 7d**, see section 8. No decision needed.
+3. **Gate unit and date accuracy in the evaluation?** (section 4.) Measured today, not
+   limits; the first `gemini-3.6-flash` run passed while getting both wrong.
+4. **Helix card sizing** (section 10) — deferred, awaiting a review across all four screens.
+
+Settled during 7d, recorded so they are not reopened by accident:
+
+- **`/reports` layout shift** — fixed (section 8).
+- **`/dev/components` in production** — it does not ship; the page returns 404 there.
+- **`/admin` performance gate** — `/admin` is measured and reported but not gated on its
+  performance score, because its largest paint is the heading of whichever answer the
+  server gives and that cannot be drawn before the role is known. Authorization-first
+  rendering is kept; the threshold for the routes D8 does name is unchanged. Its CLS,
+  accessibility and best-practices scores are gated like every other route.
