@@ -8,6 +8,20 @@ Written during Phase 7d (`docs/phase-7d-lld.md` section 4). The automated half r
 `npm run e2e`; the manual half is a walkthrough a person has to repeat, and the script for it
 is in section 3 so that repeating it does not mean reinventing it.
 
+## Status at a glance
+
+| | |
+|---|---|
+| Automated — axe matrix | ✅ **204 runs, zero violations** at every impact level |
+| Automated — keyboard, target size, zoom, titles | ✅ **14 checks passing** |
+| **Manual — NVDA screen reader** | ⏳ **DEFERRED: 0 of 11 performed** (§3.2) |
+
+**Accessibility is not signed off.** The automated results are real and they are not a
+substitute: axe reads markup, and what a screen-reader user experiences is announcement
+order, live-region timing, and whether a number is read with its flag word. Nothing in this
+document claims any of that has been heard. Until §3.2 is run by a person, treat every
+screen-reader statement here as *intent backed by markup*, not as a verified result.
+
 ---
 
 ## 1. The automated matrix
@@ -155,27 +169,37 @@ from.
    the arrow keys, leave it with Tab.
 7. The phone menu at 390 px: open, move through it, Escape.
 
-### 3.2 NVDA (Windows)
+### 3.2 NVDA (Windows) — DEFERRED, pending manual verification
+
+> **None of the eleven checks below has been performed. None of them is passing, and none
+> of them is failing — they are unrun.** The automated suite does not stand in for any of
+> them: axe reads markup, and every one of these rows is about what a person actually
+> hears. An expectation written in the "Expect" column is what we intend, not what has been
+> observed.
 
 NVDA 2024 or later, Firefox or Chrome. `Insert` is the NVDA key.
 
-| # | Do this | Expect |
-|---|---|---|
-| 1 | `Insert+F7`, Landmarks | banner, navigation, main, contentinfo — once each, no duplicates |
-| 2 | `Insert+F7`, Headings | one level 1 naming the page, then a sane 2/3 outline with no jumps |
-| 3 | Tab to the skip link, Enter | focus lands in `main`, not back at the top |
-| 4 | Upload a sample, listen while it processes | the status change is announced **once** per change, not on every poll |
-| 5 | Ask a chat question | the answer is announced when it settles, not a flood of fragments as it streams |
-| 6 | Arrow through the results rows | each value is read with its unit **and its flag word** — "162 milligrams per decilitre, HIGH" — never a colour alone |
-| 7 | Reach a trends chart | "image", its name, and its description point at the Table tab; no stray "application" |
-| 8 | Reach an admin chart | named as a bar chart, and the name says the table below has the same figures |
-| 9 | `Insert+F7`, Tables, on the admin table with it open | one table, with a caption, column headers read when moving across, and the date read as a row header |
-| 10 | Open the phone menu, then the delete confirmation | announced as a dialog with its name; Escape returns focus audibly to the opening control |
-| 11 | Trigger a failed upload | the error is announced, and names what to do next |
+| # | Do this | Expect | Status |
+|---|---|---|---|
+| 1 | `Insert+F7`, Landmarks | banner, navigation, main, contentinfo — once each, no duplicates | ⏳ Deferred |
+| 2 | `Insert+F7`, Headings | one level 1 naming the page, then a sane 2/3 outline with no jumps | ⏳ Deferred |
+| 3 | Tab to the skip link, Enter | focus lands in `main`, not back at the top | ⏳ Deferred |
+| 4 | Upload a sample, listen while it processes | the status change is announced **once** per change, not on every poll | ⏳ Deferred |
+| 5 | Ask a chat question | the answer is announced when it settles, not a flood of fragments as it streams | ⏳ Deferred |
+| 6 | Arrow through the results rows | each value is read with its unit **and its flag word** — "162 milligrams per decilitre, HIGH" — never a colour alone | ⏳ Deferred |
+| 7 | Reach a trends chart | "image", its name, and its description point at the Table tab; no stray "application" | ⏳ Deferred |
+| 8 | Reach an admin chart | named as a bar chart, and the name says the table below has the same figures | ⏳ Deferred |
+| 9 | `Insert+F7`, Tables, on the admin table with it open | one table, with a caption, column headers read when moving across, and the date read as a row header | ⏳ Deferred |
+| 10 | Open the phone menu, then the delete confirmation | announced as a dialog with its name; Escape returns focus audibly to the opening control | ⏳ Deferred |
+| 11 | Trigger a failed upload | the error is announced, and names what to do next | ⏳ Deferred |
 
-**Status: not yet run.** Needs a sighted operator with NVDA on Windows; items 4, 5, 6 and 10
-are the ones most likely to surface something, because they are where live regions and
-dialogs meet real announcement timing.
+**0 of 11 performed.** Needs a sighted operator with NVDA on Windows. Rows **4, 5, 6 and
+10** are the ones most likely to surface something, because they are where live regions and
+dialogs meet real announcement timing — exactly the behaviour no static check can see.
+
+**When these are run,** replace each row's status with Pass or Fail and the date, record
+what was actually heard where it differed from the expectation, and raise anything found as
+a defect rather than editing the expectation to match.
 
 ### 3.3 Zoom
 
@@ -216,8 +240,9 @@ None outstanding at AA. Two deliberate choices worth knowing about:
 
 ## 5. What is not covered
 
-- **No real screen-reader run yet** (section 3.2). Until that happens, the screen-reader
-  claims in this document are about markup, not about what a person hears.
+- **No screen-reader run at all.** The eleven NVDA checks in §3.2 are **deferred, 0 of 11
+  performed** — not passed, not failed, unrun. Passing automated tests do not substitute
+  for them and this document does not treat them as if they did.
 - **One browser.** axe runs in Chromium only. Firefox and Safari are not in the matrix.
 - **No testing with people who use these tools daily**, which is the only test that finds the
   things a checklist cannot.

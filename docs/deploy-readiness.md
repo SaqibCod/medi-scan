@@ -218,10 +218,11 @@ lesson kept: read counts from the JSON reporter, not from the tail of a buffered
 
 ## 9. B — Outstanding manual verification
 
-**The NVDA screen-reader walkthrough has not been run.** `docs/accessibility.md` §3.2,
-eleven rows: landmarks, headings, the skip link, status announcements while a report
-processes, the chat stream, flag words on result rows, chart alternatives, the admin table,
-dialogs, and an upload error.
+**The NVDA screen-reader walkthrough is DEFERRED — 0 of 11 performed.** Not passed, not
+failed: unrun. `docs/accessibility.md` §3.2 carries the eleven rows, each marked deferred —
+landmarks, headings, the skip link, status announcements while a report processes, the chat
+stream, flag words on result rows, chart alternatives, the admin table, dialogs, and an
+upload error.
 
 **This is what keeps Phase 7d open.** Everything automated passes — 204 axe runs with zero
 violations at any impact level, and 14 keyboard, target-size, zoom and title checks — but no
