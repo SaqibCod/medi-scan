@@ -378,14 +378,14 @@ const STATES: State[] = [
       await page.getByRole("heading", { name: /Sign in to see the dashboard/ }).waitFor();
     },
   },
-  {
-    name: "component gallery",
-    run: async (page) => {
-      await guest(page);
-      await page.goto("/dev/components");
-      await page.getByRole("heading", { level: 1 }).first().waitFor();
-    },
-  },
+  /*
+   * No `/dev/components` state.
+   *
+   * It was here, and it was checking nothing: the gallery calls `notFound()` when
+   * `NODE_ENV` is production, this suite runs against a production build, and the state
+   * waited for an `<h1>` — which the 404 page duly provided. Four green runs of the
+   * 404 page wearing the gallery's name. The 404 itself is already covered above.
+   */
 ];
 
 for (const state of STATES) {

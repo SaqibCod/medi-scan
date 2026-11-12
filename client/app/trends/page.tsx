@@ -13,6 +13,7 @@ import { TrendsView } from "@/components/trends/trends-view";
  */
 export const metadata: Metadata = {
   title: "Your trends",
+  description: "How a value has moved across your saved reports.",
   robots: { index: false, follow: false },
 };
 

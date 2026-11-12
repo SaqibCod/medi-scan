@@ -8,8 +8,14 @@ items for the final report").
 
 ## 1. Every real Gemini call has been going to `gemini-2.5-flash`, whatever `GEMINI_CHAT_MODEL` says
 
-**Status:** root cause proven 2026-10-20. Fix proposed, not yet applied (needs sign-off:
-touches `GeminiProvider` and the model configuration).
+**Status: fixed.** Root cause proven 2026-10-20; the fix is in the code and has been for
+some time — this line said "proposed, not yet applied" until Phase 7d's sweep caught it,
+which is its own small lesson about findings logs.
+
+`GeminiProvider` now sets the model on the per-request options in both `structured()` and
+`conversation()`, with a comment at each call site explaining why relying on the bean's
+default options was what went wrong. `mediscan.llm.model` is the single source of truth and
+the model named in the usage log is true by construction.
 
 **Supersedes** the earlier entry in this file that described this as an intermittent,
 harness-wide flakiness affecting `number-formats` / `pdf-lipid-table` / `abbreviations-and-case`.

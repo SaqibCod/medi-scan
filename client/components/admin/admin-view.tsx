@@ -65,7 +65,16 @@ export function AdminView() {
   );
 
   if (state.status === "RESOLVING" || state.status === "SIGNING_IN") {
-    return <AdminSkeleton />;
+    /*
+     * A header-shaped placeholder while auth resolves, not the whole dashboard.
+     *
+     * Reserving the dashboard here was worse than reserving nothing: a visitor who turns
+     * out not to be an admin gets the sign-in card instead, and a 2486px skeleton
+     * collapsing to a 956px card measured 0.44 CLS — the fix for one case causing the
+     * problem in another. We only know which page this is once the role is known, so
+     * until then the only honest reservation is the part that is the same either way.
+     */
+    return <AdminHeadSkeleton />;
   }
 
   if (!user) {
@@ -99,7 +108,7 @@ export function AdminView() {
         onRefresh={() => void stats.refetch()}
       />
 
-      {stats.isPending && <AdminSkeleton bare />}
+      {stats.isPending && <AdminSkeleton />}
 
       {stats.isError && !stats.isPending && (
         <div className="ms-adminerror">
@@ -223,9 +232,48 @@ function UpdatedTicker({ since }: { since: number | undefined }) {
   return <span aria-hidden="true">{ADMIN_COPY.updated(seconds)}</span>;
 }
 
+/**
+ * The eyebrow and headline, invisible, while we do not yet know whose page this is.
+ *
+ * Every branch below — the dashboard, the 403 screen, the sign-in card — starts with a
+ * heading in the same place, so this much can be reserved honestly. What follows it
+ * cannot be, and guessing costs more than it saves.
+ */
+function AdminHeadSkeleton() {
+  return (
+    <div className="py-space-9" aria-hidden="true">
+      <p className="sr-only" role="status">
+        Loading the usage dashboard.
+      </p>
+      {/*
+        Drawn, not merely reserved. `visibility: hidden` holds the space but paints nothing,
+        so the first thing of any size to appear was the real headline once auth had
+        resolved — LCP 2.9 s on a page whose layout was already settled at 0.4 s. Grey
+        blocks, the way `AccountSkeleton` does it, give the browser something to call a
+        largest paint while the role is being worked out.
+      */}
+      <span className="ms-skel block" style={{ width: 120, height: 14 }} />
+      <span className="ms-skel mt-space-4 block" style={{ width: "min(560px, 90%)", height: 76 }} />
+      <span className="ms-skel mt-space-3 block" style={{ width: "min(420px, 70%)", height: 24 }} />
+
+      {/*
+        And a first screen's worth of body, the way `AccountSkeleton` does — which is why
+        `/account` scores 0 on the same cold load where this page scored 0.44. Filling the
+        viewport is what matters: whatever arrives next grows below the fold instead of
+        pushing visible content down. The exact height cannot be right for all three
+        outcomes, so it is not trying to be.
+      */}
+      <div className="ms-admingrid">
+        <span className="ms-skeleton ms-skeleton--firstscreen" />
+        <span className="ms-skeleton ms-skeleton--firstscreen" />
+      </div>
+    </div>
+  );
+}
+
 /** Card-shaped skeletons, so the layout does not jump when the numbers land. */
-function AdminSkeleton({ bare }: { bare?: boolean }) {
-  const cards = (
+function AdminSkeleton() {
+  return (
     <>
       <div className="mt-space-7">
         <div className="ms-admincards">
@@ -283,14 +331,4 @@ function AdminSkeleton({ bare }: { bare?: boolean }) {
     </>
   );
 
-  if (bare) return cards;
-
-  return (
-    <div className="py-space-9">
-      <p className="sr-only" role="status">
-        Loading the usage dashboard.
-      </p>
-      {cards}
-    </div>
-  );
 }

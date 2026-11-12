@@ -16,6 +16,7 @@ import { PageContainer } from "@/components/shell/page-container";
  */
 export const metadata: Metadata = {
   title: "Your reports",
+  description: "Every report you have analysed, and how long each one is kept.",
   robots: { index: false, follow: false },
 };
 

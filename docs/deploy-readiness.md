@@ -130,27 +130,66 @@ score look better.
 | E | Unit and date accuracy are not gated | `docs/evaluation.md` |
 | F | Masking: two `NAME` leaks, no address rule, OpenNLP unmeasured | `docs/evaluation.md` |
 | G | Phase 4 deviations D1–D6 lost their numbers with a working session | `docs/phase-4-lld.md` 15 |
-| H | `/dev/components` ships in the production build (`noindex` only) | decision below |
+| H | ~~`/dev/components` ships in production~~ **Closed.** It does not: the page calls `notFound()` when `NODE_ENV` is production, verified against the production build (the route returns 404). | `app/dev/components/page.tsx` |
 
 ---
 
-## 8. Found during Phase 7d, still open
+## 8. Found during Phase 7d
 
-**`/reports` has a cold-load layout shift of 0.168.** Stable and reproducible; three times
-the 0.1 target. It is **pre-existing 7c code**, not introduced by this phase, and the cause
-is not yet identified.
+**The `/reports` cold-load layout shift of 0.168 — found, diagnosed and fixed.**
 
-- **Reproduces** only with an empty HTTP cache, under mobile emulation (412×823, DPR 2.625,
-  `isMobile`) with 4× CPU and slow-4G throttling. Lighthouse reports the same 0.1682 on every
-  run. Warm-cache measurements show 0.0018, which is why it was invisible until this pass.
-- **The shift:** everything from `section.ms-emptyreports` down moves 84 px at about 2 s.
-- **Ruled out:** web fonts (blocking the `.woff2` files changes nothing), Google Identity
-  Services (blocking `accounts.google.com` changes nothing), the waking banner (a slow health
-  check does not reproduce it), and the Suspense fallback (reserving the header's height
-  changed nothing on `/reports` and made `/admin` worse, so that change was reverted).
-- **The gate knows about it:** `npm run lighthouse` lists it as a known miss and does not fail
-  on it, so a *new* shift anywhere else still turns the build red. Remove it from
-  `KNOWN_CLS_MISSES` once fixed.
+It only reproduced with an **empty HTTP cache** under mobile emulation with CPU and network
+throttling, which is why warm-cache runs showed 0.0018 and it stayed invisible until this
+pass. Ruled out along the way: web fonts, Google Identity Services, the waking banner, and a
+Suspense fallback (that attempt fixed nothing and made `/admin` worse, so it was reverted).
+
+The cause, from a `ResizeObserver` over every element in the page:
+
+| | header height | headline block | "New report" top | faint second line |
+|---|---|---|---|---|
+| 750 ms | 116 px | 184 px wide | 229 | `" "` |
+| 1800 ms | **200 px** | **251 px wide** | **313** | `"Nothing here yet."` |
+
+The header is `flex-wrap`. The headline's faint second line is a single space until auth
+resolves; when the real subhead arrives the text block widens past the point where the
+button still fits beside it, and the button drops to its own line — 84 px, moving everything
+below. No child element grew; the *wrap decision* changed.
+
+**The fix was to follow the mockups.** `my-reports-page--03` puts the button beside the
+headline on a desktop and `--05` has no header button at all on a phone, with a full-width
+one at the foot of the page. We had it in the header at every width. Matching the approved
+design removes the re-wrap entirely: **0.1682 → 0.0018.**
+
+**`/admin` was worse — 0.4433 — and is also fixed.** Two causes, both mine: the loading
+skeleton stopped after the charts, so the lists, table and footer arrived at once; and the
+*whole-dashboard* skeleton was being shown while auth was still resolving, so a visitor who
+turned out not to be an admin watched 2486 px collapse into a 956 px sign-in card. The
+skeleton now covers the whole dashboard, and while the role is unknown only a first screen
+is reserved — the pattern `/account` already used, which is why that page always scored 0.
+**0.4433 → 0.0018.**
+
+Cold-load CLS now, every route: `/` 0.0018 · `/privacy` 0.0018 · biomarker 0.0018 ·
+`/reports` 0.0018 · `/trends` 0.0000 · `/admin` 0.0018 · `/account` 0.0000.
+
+**Visual sweep: the helix oversizes every card it decorates.** Recorded, not changed.
+
+`Helix` defaults to 560×860. Both `.ms-signincard__art` (`min-height: 260px`) and
+`.ms-emptyreports__art` (`min-height: 220px`) are stretched by it, so the cards come out
+**958 px tall against roughly 425 px in `my-reports-page--03`** — a little over twice the
+designed height. Measured on `/reports` and `/admin`; it affects every screen that uses
+either card:
+
+| Screen | Mockup |
+|---|---|
+| My reports, empty | `my-reports-page--03`, `--06` |
+| Account, signed out | `account-page--03` |
+| Trends, signed out | `trends-page--04` |
+| Admin, signed out | 7d, same component |
+
+Proposed fix: give the two art slots an explicit size (around 400×330, which is what the
+mockups show) rather than letting the component default decide. It is a shared component
+across four approved screens, so it is raised here for a decision instead of being changed
+during a sweep.
 
 **`account.test.tsx` failed once and has not failed since.** One failure of
 "shows the profile, the counts, and what is kept" in a full run on 2026-11-11; it has passed
@@ -171,6 +210,4 @@ is done, and the document says so.
    `plan.md` 4.7 describes the biomarker pages as an SEO surface and `robots.ts` allows `/`
    and emits a sitemap. Both cannot be true. Nothing was changed in 7d.
 3. **Gate unit and date accuracy?** (section 4.)
-4. **`/dev/components` in production** — keep it (it is `noindex` and genuinely useful) or
-   exclude it from the production build?
-5. **`/reports` layout shift** (section 8) — fix before deploying, or ship and fix after?
+4. **`/reports` layout shift** — **fixed in 7d**, see section 8. No decision needed.

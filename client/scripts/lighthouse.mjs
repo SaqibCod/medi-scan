@@ -43,12 +43,14 @@ const BEST_PRACTICES = 95;
 const CLS = 0.1;
 
 /**
- * `/reports` has a known cold-load layout shift of 0.168 that predates this phase and is
- * not yet diagnosed — see `docs/deploy-readiness.md`. It is recorded here rather than
- * silently excluded: the gate reports it as a known miss and does not fail on it, so a
- * *new* shift anywhere else still turns the build red.
+ * Empty, and meant to stay that way.
+ *
+ * `/reports` was in here with a 0.168 cold-load shift. It has been diagnosed and fixed
+ * (`docs/deploy-readiness.md` section 8), so the exception is gone rather than left behind
+ * to quietly excuse a number nobody is looking at any more. Every route is now held to the
+ * CLS target with no exceptions.
  */
-const KNOWN_CLS_MISSES = new Set(["reports"]);
+const KNOWN_CLS_MISSES = new Set();
 
 async function main() {
   const lighthouse = (await import("lighthouse")).default;

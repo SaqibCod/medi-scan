@@ -12,6 +12,7 @@ import { PageContainer } from "@/components/shell/page-container";
  */
 export const metadata: Metadata = {
   title: "Your account",
+  description: "What Medi-Scan keeps about you, and how to delete it.",
   robots: { index: false, follow: false },
 };
 
