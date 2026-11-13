@@ -155,6 +155,39 @@ score look better.
 
 ## 8. A — Done in Phase 7d
 
+### Verified against the real backend and a real database
+
+Not a mock and not the stub: Spring Boot against the Docker Postgres, with known rows
+written into `daily_stats`, `llm_usage`, `daily_failure` and `daily_processing`, then read
+back through `GET /api/admin/stats?days=3`.
+
+| Check | Result |
+|---|---|
+| Per-day figures | every field matched the seeded row, all three days |
+| Range sums | chat 25/8/2/3/3 and OCR 12 — each the sum of its column |
+| Zero-fill | a day with no `llm_usage` row reported `llmCalls: 0`, not a gap |
+| Range boundary | a row 9 days back was **excluded** from a 3-day range |
+| `failuresByCode` | `UNREADABLE` 6 (4+2), `NO_RESULTS_FOUND` 3 — summed across days |
+| `avgProcessingMsBySource` | PDF 6200 (12400÷2), TEXT 4100 — averaged, not summed |
+| Privacy | response carried numbers, dates and enum-keyed maps only |
+
+And the authorization matrix, through the real security chain:
+
+| Caller | Status | `code` |
+|---|---|---|
+| `ADMIN` token | 200 | — |
+| `USER` token | **403** | `FORBIDDEN` |
+| No credential | **401** | `AUTH_REQUIRED` |
+| Malformed token | **401** | `TOKEN_INVALID` |
+| `days=0`, `days=91` | **400** | `VALIDATION_ERROR` |
+
+**What is still unverified:** the dashboard rendering those numbers in a browser while
+signed in with a real Google account. That needs the owner's Google `sub` in
+`ADMIN_GOOGLE_SUBS` and a real sign-in, which cannot be done on their behalf. The API layer
+beneath it is now verified end to end.
+
+### The rest of the phase
+
 **The `/reports` cold-load layout shift of 0.168 — found, diagnosed and fixed.**
 
 It only reproduced with an **empty HTTP cache** under mobile emulation with CPU and network
