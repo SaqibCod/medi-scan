@@ -181,10 +181,41 @@ And the authorization matrix, through the real security chain:
 | Malformed token | **401** | `TOKEN_INVALID` |
 | `days=0`, `days=91` | **400** | `VALIDATION_ERROR` |
 
-**What is still unverified:** the dashboard rendering those numbers in a browser while
-signed in with a real Google account. That needs the owner's Google `sub` in
-`ADMIN_GOOGLE_SUBS` and a real sign-in, which cannot be done on their behalf. The API layer
-beneath it is now verified end to end.
+### And in a real browser, signed in as a real admin
+
+2026-11-14, Chrome against the dev server and the same backend, signed in with a Google
+account whose `sub` is in `ADMIN_GOOGLE_SUBS`. Every figure on the page was computed from
+the database first and then compared with what rendered:
+
+| Card | Database | Page |
+|---|---|---|
+| AI calls today | 10 of 500 | **10 of 500 · 2% used** |
+| Reports created | 192, 15 failed | **192 · "15 failed (7.8%)"** |
+| Users | 3, 2 active | **3 · "2 active in the last 7 days"** |
+| Reports stored now | 0 guest, 2 user | **2 · "0 guest · 2 signed-in"** |
+| Rate-limited | 24, 13 conflicts | **24 · "13 masking conflicts"** |
+| Chat | 126 / 17 / 11 / 12 | **126 answers · "17 from cache · 11 declined · 12 not covered"** |
+| Guard stops | 12 | **"12 stopped by the number guard"**, with the warning dot |
+| OCR unclear | 33 | **"33 values marked unclear after OCR in this range"** |
+| Failures | `UNREADABLE` 6, `NO_RESULTS_FOUND` 3 | both, "9 total" |
+| Processing | IMAGE, PDF, TEXT | **Photo 10.0 s**, PDF 6.2 s, Pasted text 4.1 s |
+
+Also seen for the first time outside a fixture:
+
+- **The `IMAGE` → "Photo" row with real data**, and the "no photo data" note correctly
+  absent now that a photo has been processed.
+- **The number-guard warning in its real state** — 12 stops, rendered as a dot beside
+  full-strength ink, which is the light-theme contrast fix doing its job.
+- **The table disclosure** opening to 14 rows × 14 columns, newest first, quiet days
+  zero-filled, dates in UTC.
+- **The "Admin" tag beside the wordmark** (D1) and the guest sign-in card (D2) before
+  signing in.
+- **Console: zero application errors** — only React DevTools notices, HMR, and a Google
+  `GSI_LOGGER` FedCM migration warning.
+
+**Not verified in the browser:** the 403 screen, which needs a second Google account that
+is not an admin. The server's answer to a non-admin is verified above (`403 FORBIDDEN`), and
+the screen itself is covered by e2e and a screenshot.
 
 ### The rest of the phase
 
