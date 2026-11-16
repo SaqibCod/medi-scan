@@ -13,7 +13,7 @@ decided not to" are three different things and a single list blurs them.
 |---|---|
 | **A. Done in 7d** | Built, measured and committed. Section 8. |
 | **B. Outstanding manual verification** | Needs a person. Nothing is being claimed about it. Section 9. |
-| **C. Deferred polish** | A real finding, diagnosed, deliberately not acted on yet. Section 10. |
+| **C. Deferred polish** | Was deferred; reviewed and resolved in section 10. |
 | **D. Phase 8 prerequisites** | Must be true before deployment. Sections 1–7, and the decisions in 11. |
 
 **Phase 7d is not complete.** Section 9 is why.
@@ -94,9 +94,13 @@ Names only. Secrets are marked; none of their values belong in the repo.
 
 **Unit and date accuracy are measured but not gated** (`docs/evaluation.md`, "What this says
 about the gate"). The first `gemini-3.6-flash` run passed while returning `":"` as a unit on
-six rows and borrowing a report date — both caught by eye, neither by a threshold. Whether to
-add them as limits is a **decision** for the owner; thresholds are never edited to make a
-score look better.
+six rows and borrowing a report date — both caught by eye, neither by a threshold.
+
+**Decided in 7d: they stay measured, not gated.** No limit was pre-registered for either in
+Phase 3 LLD section 7, and inventing one now from the run that exposed the problem is what
+decision E9 exists to prevent. Set a goal on its merits before the next evaluation, write it
+into LLD section 7, then add it to `eval/thresholds.json` — target first, measurement
+second.
 
 ---
 
@@ -146,7 +150,7 @@ score look better.
 | B | OCR gate needs ~20 model calls against a ~20/day free tier | `docs/phase-4-findings.md` 5 |
 | C | `tessdata_best` not installed or measured | `docs/phase-4-lld.md` 16 |
 | D | OCR time per page on the 2 GB container | `docs/phase-4-lld.md` 16 |
-| E | Unit and date accuracy are not gated | `docs/evaluation.md` |
+| E | Unit and date accuracy are not gated — **decided in 7d: they stay measured-not-gated; set a target before the next evaluation, not after it** | `docs/evaluation.md` |
 | F | Masking: two `NAME` leaks, no address rule, OpenNLP unmeasured | `docs/evaluation.md` |
 | G | Phase 4 deviations D1–D6 lost their numbers with a working session | `docs/phase-4-lld.md` 15 |
 | H | ~~`/dev/components` ships in production~~ **Closed.** It does not: the page calls `notFound()` when `NODE_ENV` is production, verified against the production build (the route returns 404). | `app/dev/components/page.tsx` |
@@ -251,8 +255,52 @@ skeleton now covers the whole dashboard, and while the role is unknown only a fi
 is reserved — the pattern `/account` already used, which is why that page always scored 0.
 **0.4433 → 0.0018.**
 
-Cold-load CLS now, every route: `/` 0.0018 · `/privacy` 0.0018 · biomarker 0.0018 ·
-`/reports` 0.0018 · `/trends` 0.0000 · `/admin` 0.0018 · `/account` 0.0000.
+Cold-load CLS after those fixes, **measured against a stub backend**: `/` 0.0018 ·
+`/privacy` 0.0018 · biomarker 0.0018 · `/reports` 0.0018 · `/trends` 0.0000 · `/admin`
+0.0018 · `/account` 0.0000.
+
+> **That measurement does not hold against the real backend, and the figures above should
+> not be quoted as if it did.** See section 10.
+
+---
+
+### Correction: the CLS figures were taken against a stub
+
+Re-measured on 2026-11-14 against the real Spring Boot backend rather than the 40-line
+stub, same cold-cache mobile profile:
+
+| Route | Stub backend | **Real backend** |
+|---|---|---|
+| `/account` | 0.0000 | 0.0000 |
+| `/trends` | 0.0000 | 0.0000 |
+| `/reports` | 0.0018 | **0.0959** |
+| `/admin` | 0.0018 | **0.4036** |
+
+**The helix change was not the cause** — reverting it gave byte-identical numbers. The
+difference is the backend: the stub answered `/actuator/health` and the auth endpoints
+instantly, so the page resolved before it had painted anything worth shifting.
+
+What the real backend produces on `/admin`, traced at 250 ms intervals:
+
+| | |
+|---|---|
+| 500 ms | head skeleton present, document 1295 px |
+| 2000 ms | **skeleton gone, card not yet rendered — document 823 px** |
+| 2250 ms | waking banner (73 px) and sign-in card (490 px), document 1334 px |
+
+So the page collapses to an empty `main` and then re-expands, and the "waking up the
+server" banner lands on top of that. Two of the three recorded shifts are the collapse and
+the re-expansion; the third is the banner.
+
+**Open, and it is in code this phase wrote** (`AdminView`'s resolving branch). `/account`
+has the same shape — skeleton, then sign-in card — and scores 0.0000 against the same
+backend, so the fault is specific to the admin view rather than general. It was invisible
+until the real backend was running because the stub never left a gap between the two
+states.
+
+**Not fixed here.** It was found at the end of the phase, after the performance pass had
+been reviewed and approved, and it deserves the same measure-then-change treatment the rest
+of the pass got rather than a quick patch. The honest figures are in the table above.
 
 ---
 
@@ -303,11 +351,27 @@ if it returns, investigate cross-file interference rather than dismissing it aga
 
 ---
 
-## 10. C — Deferred polish
+## 10. C — Deferred polish, and what came of it
 
-**The helix oversizes every card it decorates.** Found in the 7d visual sweep. Diagnosed,
-measured, and deliberately **not changed**: it is a shared component across four separately
-approved screens, and the effect on all four should be reviewed together before it moves.
+### The helix card art — reviewed and fixed
+
+Was deferred; the review was done on 2026-11-14 and the change made. All four screens
+rendered at 1440 and 390, before and after, against their mockups:
+
+| Screen | Card before | Card after | Mockup |
+|---|---|---|---|
+| My reports, empty | 958 px | **428 px** | `my-reports-page--03`, ~425 px |
+| Account, signed out | 958 px | **555 px** | `account-page--03`, ~557 px |
+| Trends, signed out | 958 px | **428 px** | `trends-page--04` |
+| Admin, signed out | 958 px | **428 px** | same component |
+
+The art is `display: none` below 900 px, so **the phone layouts are untouched** — 319 / 619
+/ 474 / 490 px before and after. The change is `<Helix width={400} height={330} />` in the
+two art slots instead of the component's 560×860 default, which had been setting the card
+height instead of fitting inside it.
+
+Both desktop figures land within 3 px of their mockups, which is the review confirming the
+change rather than the change being argued for.
 
 `Helix` defaults to 560×860. Both `.ms-signincard__art` (`min-height: 260px`) and
 `.ms-emptyreports__art` (`min-height: 220px`) are stretched by it, so the cards come out
@@ -331,18 +395,28 @@ during a sweep.
 
 ## 11. D — Decisions needed before Phase 8
 
+**One left:**
+
 1. **Biomarker page review, and whether production chat may be enabled** (section 1).
-   The blocker. Chat stays off until the index has reviewed content in it.
-2. **Indexing policy.** The root layout sets `robots: { index: false }` for the whole site —
-   "a demo built for synthetic data has no business ranking for medical queries" — while
-   `plan.md` 4.7 describes the biomarker pages as an SEO surface and `robots.ts` allows `/`
-   and emits a sitemap. Both cannot be true. Nothing was changed in 7d.
-3. **Gate unit and date accuracy in the evaluation?** (section 4.) Measured today, not
-   limits; the first `gemini-3.6-flash` run passed while getting both wrong.
-4. **Helix card sizing** (section 10) — deferred, awaiting a review across all four screens.
+   The blocker. **Chat stays off until the index has reviewed content in it.**
 
 Settled during 7d, recorded so they are not reopened by accident:
 
+- **Indexing policy — decided: the site stays `noindex`.** The conflict was real: the root
+  layout had set `robots: { index: false }` sitewide while `plan.md` 4.7 called the
+  biomarker pages an SEO surface. The SEO framing goes, not the `noindex` — the pages exist
+  to ground chat, and a demo built on synthetic data has no business ranking for medical
+  queries. The `noindex` holds **at least until all 21 pages are reviewed and approved**;
+  revisiting it is a separate decision for afterwards. `plan.md` 4.7 has been rewritten to
+  say so and is no longer titled "SEO biomarker pages".
+- **Unit and date accuracy — decided: measured, not gated, and no retroactive limit.**
+  Adding a threshold now would mean choosing it from the run that exposed the problem,
+  which is what decision E9 exists to prevent ("targets chosen after seeing results get
+  gamed"). Phase 3 LLD section 7 pre-registered a first goal for eight metrics and **none
+  for these two**, so there is no honest number to add today. Before the next evaluation:
+  set a goal on its merits, write it into LLD section 7, and only then add it to
+  `eval/thresholds.json`. Recorded in `docs/evaluation.md`.
+- **Helix card sizing — reviewed and changed** (section 10).
 - **`/reports` layout shift** — fixed (section 8).
 - **`/dev/components` in production** — it does not ship; the page returns 404 there.
 - **`/admin` performance gate** — `/admin` is measured and reported but not gated on its

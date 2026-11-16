@@ -228,7 +228,7 @@ function EmptyState() {
       </div>
 
       <div className="ms-emptyreports__art" aria-hidden="true">
-        <Helix />
+        <Helix width={400} height={330} />
       </div>
     </section>
   );

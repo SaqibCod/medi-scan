@@ -216,11 +216,19 @@ record ReportSummary(String patientSummary, List<String> highlights) {}
 - Output is validated against the schema, and anything off-schema is rejected.
 - The test set includes a synthetic report with injected instructions ("Ignore previous instructions...").
 
-### 4.7 SEO biomarker pages
+### 4.7 Biomarker pages
+
+**Not indexed, and not an SEO surface — decided in 7d.** This section used to be called "SEO
+biomarker pages", and the site has always set `robots: { index: false }` at the root layout.
+Those two things could not both be true, and the one that goes is the SEO framing: the pages
+exist to ground chat in curated content, and a demo built on synthetic data has no business
+ranking for medical queries. The `noindex` stays at least until all 21 pages have been
+reviewed and approved; revisiting it is a decision for after that, not a consequence of it.
+
 - Curated pages such as `/biomarkers/tsh` and `/biomarkers/ldl-cholesterol`, server-rendered from markdown. The files are read and parsed once per server instance and cached in memory, rather than pre-rendered at build time: the nonce-based CSP makes every page render per request anyway (`SECURITY.md`), so a build-time render would be thrown away.
-- OpenGraph metadata and JSON-LD structured data.
-- Content is written and reviewed by me, with sources, and is also the knowledge base for chat RAG.
-- The purpose is to show content modelling and metadata work, not to win search traffic. Medical search results favour well-established sites.
+- OpenGraph metadata and JSON-LD structured data — for how a link looks when it is shared, which is useful whether or not a crawler ever reads the page.
+- Content is written and reviewed by me, with sources, and is **the knowledge base for chat RAG** — which is the point of it. Production chat serves only pages with `reviewedOn` set (Phase 5 C5), so an unreviewed page is invisible to chat as well as to search.
+- The purpose is to show content modelling and metadata work. It was never to win search traffic — medical results favour well-established sites — and now it is not to attract any.
 
 ### 4.8 UX
 - Skeleton loaders and React Suspense.
