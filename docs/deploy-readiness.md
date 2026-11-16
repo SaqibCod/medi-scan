@@ -154,6 +154,7 @@ second.
 | F | Masking: two `NAME` leaks, no address rule, OpenNLP unmeasured | `docs/evaluation.md` |
 | G | Phase 4 deviations D1–D6 lost their numbers with a working session | `docs/phase-4-lld.md` 15 |
 | H | ~~`/dev/components` ships in production~~ **Closed.** It does not: the page calls `notFound()` when `NODE_ENV` is production, verified against the production build (the route returns 404). | `app/dev/components/page.tsx` |
+| I | **`/reports` cold-load CLS 0.0959 against the real backend** — reproduces only there, not under a stub; carried into Phase 8 to diagnose and fix | section 8 |
 
 ---
 
@@ -292,15 +293,49 @@ So the page collapses to an empty `main` and then re-expands, and the "waking up
 server" banner lands on top of that. Two of the three recorded shifts are the collapse and
 the re-expansion; the third is the banner.
 
-**Open, and it is in code this phase wrote** (`AdminView`'s resolving branch). `/account`
-has the same shape — skeleton, then sign-in card — and scores 0.0000 against the same
-backend, so the fault is specific to the admin view rather than general. It was invisible
-until the real backend was running because the stub never left a gap between the two
-states.
+### Diagnosed and fixed: the empty Suspense fallback
 
-**Not fixed here.** It was found at the end of the phase, after the performance pass had
-been reviewed and approved, and it deserves the same measure-then-change treatment the rest
-of the pass got rather than a quick patch. The honest figures are in the table above.
+The cause is not the backend and not the helix. `app/admin/page.tsx` and
+`app/trends/page.tsx` both carried `<Suspense fallback={null}>`. **That boundary is not
+only used on the first render:** when the view swaps from its resolving placeholder to its
+resolved content, something in the new subtree suspends, React shows the fallback — which
+was *nothing* — and `main` collapses to its bare padding before springing back.
+
+Traced at 120 ms intervals, cold cache, 412×823 at DPR 2.625, 4× CPU, slow 4G:
+
+| Route | `main` height | Blank frames |
+|---|---|---|
+| `/admin` | 990 → **518** → 956 | 2 |
+| `/trends` | 956 → **518** → 822 | 2 |
+| `/reports` | 643, constant | 0 |
+| `/account` | 980 → 773 | 0 |
+
+518 px is the container's padding with no children at all. The markup during the window is
+`<div class="mx-auto …"></div><!--$--><!--/$-->` — a resolved boundary holding nothing.
+
+`/reports` has the same boundary but renders its content in the first paint, so its
+suspension happens before anything is on screen. `/account` has no page-level boundary, so
+React keeps the previous UI instead of falling back to one. Only the two routes that
+combine `fallback={null}` with a post-paint state change blank.
+
+**Two hypotheses tested and discarded.** The lazy `Helix` suspending (`next/dynamic` is "a
+composite of `React.lazy()` and Suspense" per Next's own docs): adding `loading: () => null`
+to give it its own boundary changed nothing, 0.3134 before and after. Pre-warming the helix
+chunk halved it to 0.1500 but did not clear it. The mechanism is the empty fallback itself,
+which is why the fix works whatever the child happens to be.
+
+**The fix:** give each boundary the placeholder its view already uses while resolving.
+
+| Route | CLS before | CLS after | Blank frames |
+|---|---|---|---|
+| `/admin` | **0.3134** | **0.0018** | 2 → **0** |
+| `/trends` | 0.0000 | 0.0000 | 2 → **0** |
+
+`/trends` did not move on CLS because it had none to lose: its content is short enough that
+`min-h-dvh` keeps the footer pinned to the bottom of the viewport, so the collapse moved
+nothing visible. The blank frames were real all the same, and the latent shift is removed —
+a taller page or a shorter viewport would have scored it. No regressions: `/reports`,
+`/account`, `/` and `/privacy` measured identically before and after.
 
 ---
 
@@ -325,6 +360,19 @@ tests: they run and pass on the `mobile` project, where that guard is false.
 An earlier line-reporter run read "596 passed, 3 skipped", five short of 604. That figure
 could not be reproduced and is superseded by the run above, which balances exactly. The
 lesson kept: read counts from the JSON reporter, not from the tail of a buffered summary.
+
+---
+
+### Still open: `/reports` 0.0959 against the real backend — carried to Phase 8
+
+The same real-backend run that produced `/admin` 0.4036 also gave **`/reports` 0.0959**,
+just under the 0.1 target but ten times what it measures otherwise. Under the stub it reads
+**0.0018**, and the Suspense fix above did not change it, because `/reports` renders its
+content in the first paint and never blanks.
+
+**The stub figure is not evidence that it is resolved.** It reproduces only with a real
+backend, which was not available when the fix above was made. **Carried into Phase 8**: run
+it against the real stack, reproduce, diagnose, and fix there.
 
 ---
 

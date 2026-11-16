@@ -238,8 +238,15 @@ function UpdatedTicker({ since }: { since: number | undefined }) {
  * Every branch below — the dashboard, the 403 screen, the sign-in card — starts with a
  * heading in the same place, so this much can be reserved honestly. What follows it
  * cannot be, and guessing costs more than it saves.
+ *
+ * <strong>Exported because the route's Suspense boundary needs it too.</strong> When this
+ * view swaps from resolving to resolved, something in the new subtree suspends and React
+ * shows the boundary's fallback. With `fallback={null}` that fallback was *nothing*, so
+ * `main` collapsed from 990px to its 518px of padding and then sprang back — two shifts,
+ * a measured 0.3134 CLS on every cold load. Using this component there means the blank
+ * frame shows the same placeholder that was already on screen, and nothing moves.
  */
-function AdminHeadSkeleton() {
+export function AdminHeadSkeleton() {
   return (
     <div className="py-space-9" aria-hidden="true">
       <p className="sr-only" role="status">

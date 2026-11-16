@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 
 import { PageContainer } from "@/components/shell/page-container";
-import { TrendsView } from "@/components/trends/trends-view";
+import { TrendsSkeleton, TrendsView } from "@/components/trends/trends-view";
 
 /**
  * Trends.
@@ -20,7 +20,7 @@ export const metadata: Metadata = {
 export default function TrendsPage() {
   return (
     <PageContainer>
-      <Suspense fallback={null}>
+      <Suspense fallback={<TrendsSkeleton />}>
         <TrendsView />
       </Suspense>
     </PageContainer>
