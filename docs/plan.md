@@ -456,12 +456,19 @@ medi-scan/
 │   ├── src/test/resources/eval/ (synthetic reports + expected JSON)
 │   ├── pom.xml
 │   └── Dockerfile            (multi-arch: arm64 + amd64)
-├── deploy/
+├── deploy/                       (phase 8; run on the server, never from CI)
 │   ├── docker-compose.prod.yml
-│   └── Caddyfile
+│   ├── Caddyfile
+│   ├── setup-server.sh           (once: Docker, swap, unattended upgrades)
+│   ├── deploy.sh                 (pull a tag, restart, wait for health, --rollback)
+│   └── smoke-test.sh             (the checks that say a deployment is good)
+├── .github/workflows/
+│   ├── ci.yml                    (pull requests: backend verify, client checks)
+│   └── backend-image.yml         (main: build arm64, push to GHCR)
 ├── docker/postgres/init-extensions.sql
 ├── docker-compose.yml
 ├── .env.example
+├── .env.production.example       (phase 8; names only, no values)
 ├── README.md
 └── SECURITY.md
 ```
@@ -506,11 +513,17 @@ ACCESS_TOKEN_TTL_MINUTES=15
 REFRESH_TOKEN_TTL_DAYS=7
 REFRESH_FAMILY_MAX_DAYS=30
 ADMIN_GOOGLE_SUBS=<comma-separated Google sub ids>
+MASK_OPENNLP_ENABLED=false         # the statistical name finder; off by default (SECURITY.md)
 DOMAIN=api.example.duckdns.org     # used by Caddy for TLS
+TAG=<image tag>                    # phase 8: which ghcr.io image deploy/docker-compose.prod.yml runs
 
 # client/.env.local
 NEXT_PUBLIC_API_URL=http://localhost:8080
 NEXT_PUBLIC_GOOGLE_CLIENT_ID=<same web client id>
+NEXT_PUBLIC_SITE_URL=http://localhost:3000   # absolute URLs in metadata and sitemap.xml; empty leaves the sitemap empty
+NEXT_PUBLIC_FEATURE_OCR=true       # phase 4: accept photos and scanned PDFs
+NEXT_PUBLIC_FEATURE_SIGNIN=true    # phase 7c: sign-in, history, trends
+NEXT_PUBLIC_REPO_URL=              # optional; the footer's GitHub link is hidden when unset
 ```
 
 **The embedding settings are fixed once chosen.** `EMBEDDING_MODEL` and `EMBEDDING_DIMENSIONS` are written into the `content_index` table alongside each page's hash, and the vector size is fixed by the `vector_store` column. Changing either one re-embeds every page, and changing the size also needs a new migration. The app refuses to start if the configured size and the column disagree.
@@ -519,26 +532,71 @@ NEXT_PUBLIC_GOOGLE_CLIENT_ID=<same web client id>
 
 **Google setup (free):** create an OAuth "Web application" client in Google Cloud console. Add `http://localhost:3000` and the Vercel URL as authorized JavaScript origins. No client secret is needed for the ID token flow.
 
+### Production values
+
+The names above are the whole list; production differs only in values. `.env.production.example` is the file to copy onto the server, with one comment per variable and **no values** — the server's `/opt/medi-scan/.env` is written by hand, `chmod 600`, and is never in git, never in the image, and never printed by a script.
+
+**Secrets** (never committed, never logged, new for production and not reused from development): `GEMINI_API_KEY`, `DATABASE_PASSWORD`, `JWT_SIGNING_KEYS`. `ADMIN_GOOGLE_SUBS` is not a credential but is not public either.
+
+**Values that must change for production:**
+
+| Variable | Production value |
+|---|---|
+| `SPRING_PROFILES_ACTIVE` | `prod` — OCR becomes required rather than optional, `RAG_REQUIRE_REVIEWED` defaults true, and the startup check refuses to run without the variables below |
+| `ALLOWED_ORIGIN` | the Vercel URL, exactly one origin, no wildcard (contract 1.4) |
+| `DATABASE_URL` | the Neon **direct** (non-pooled) connection string, `sslmode=require` |
+| `JWT_SIGNING_KEYS`, `JWT_CURRENT_KID` | freshly generated; a development key never goes to production |
+| `GOOGLE_CLIENT_ID` | the same client as the frontend, with the Vercel origin added in Google console |
+| `ADMIN_GOOGLE_SUBS` | the owner's Google `sub`, the only route to the dashboard |
+| `DOMAIN` | the DuckDNS name Caddy holds the certificate for |
+| `TAG` | the image tag to run, so a rollback is a tag change |
+| `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_SITE_URL` | the HTTPS API host and the Vercel URL; the frontend's `connect-src` is built from the first of these |
+
+**Neon connection-pool settings are not environment variables.** They are properties of the `prod` profile, with the reasoning next to them, because they exist to let the database fall asleep (section 11) rather than to be tuned per deployment. `.env.production.example` names them so they can be found, and points at the profile.
+
 ---
 
 ## 11. Deployment
 
-**Frontend: Vercel.** Calls the backend over HTTPS only. Browsers block calls from an HTTPS page to a plain-HTTP backend.
+The design below is Phase 8's, and the low-level design is `docs/phase-8-lld.md`. It has two halves: **Part A** prepares the repo (the files in section 9, no accounts and no secrets), and **Part B** goes live by following `docs/deploy.md`. The runbook is the authority on the steps and the exact commands; this section is the authority on the shape and the reasons.
+
+```text
+Vercel (free)  ── Next.js frontend, deploys from main
+      │ HTTPS
+AWS EC2 t4g.small (ARM, 2 GB) ── Caddy (TLS, DuckDNS name) → Spring Boot (image pulled from GHCR)
+      │ TLS
+Neon (free) ── Postgres + pgvector
+```
+
+**Frontend: Vercel.** Root directory `client/`, production branch `main`. It calls the backend over HTTPS only — a browser blocks calls from an HTTPS page to a plain-HTTP backend.
 
 **Backend: AWS EC2 t4g.small (2 GB RAM, ARM).**
-- **Free period:** new AWS accounts get credits on a Free plan that lasts about six months or until the credits are used. Confirm the current terms at signup.
+- **Free period:** new AWS accounts get credits on a Free plan that lasts about six months or until the credits are used. Confirm the current terms at signup; the clock starts when the account is created, which is why AWS is the *last* account to open.
 - **Container setup:** Docker Compose runs two containers. Caddy terminates TLS with a free Let's Encrypt certificate and proxies to Spring Boot.
-- **Domain:** Caddy needs a domain name. A free DuckDNS subdomain works, or a cheap custom domain.
-- **ARM image:** build the backend image for `linux/arm64` with `docker buildx`. Use a Debian-based JDK 21 image with `tesseract-ocr` and `tesseract-ocr-eng` installed.
-- **JVM memory:** cap the heap at about 1 GB (for example `-XX:MaxRAMPercentage=60`) and add 1–2 GB of swap as a safety net.
-- **Instance settings:** allow only ports 80 and 443 in the security group, use SSH keys only, and attach an Elastic IP (it is billed against credits).
-- **Budget alert:** set an AWS Budget alert at $1 on day one. Public IPv4, EBS storage, and data transfer all draw down credits.
+- **Domain:** a free DuckDNS subdomain pointed at an Elastic IP. Caddy needs a name to get a certificate for.
+- **JVM memory:** the heap is capped with `-XX:MaxRAMPercentage=60` and the container limited to about 1.5 GB, with a 2 GB swap file as a safety net. OCR's native allocations live outside the heap, which is why the percentage is not higher.
+- **Instance settings:** ports 80 and 443 from anywhere, 22 from one IP, SSH keys only, and an Elastic IP (billed against credits either way, because a public IPv4 address now is).
+- **Budget alert:** an AWS Budget alert at $1 on day one. Public IPv4, EBS storage and data transfer all draw down credits.
 
-**Database: Neon free tier with pgvector.** Postgres stays off the EC2 box to save memory and AWS credits. The first query after Neon has been idle is slower.
+**Database: Neon free tier with pgvector.** Postgres stays off the EC2 box to save memory and AWS credits. The first query after Neon has been idle is slow, which is what the frontend's "waking up" banner is for.
 
-**After the AWS credits run out:** move the same Docker Compose setup to Oracle Cloud Always Free (Ampere ARM instance). Because the image is already arm64, only the DNS record and env file need to change.
+**The decisions, and why**
 
-**CI (optional):** a GitHub Actions workflow builds the arm64 image, pushes it to GitHub Container Registry, and deploys over SSH.
+| # | Decision | Reason |
+|---|---|---|
+| P1 | **GitHub Actions builds the image**, on pushes to `main` that touch `backend/**` and on manual runs. It pushes `ghcr.io/<owner>/medi-scan-backend:<git-sha>` and `:main`. **The server pulls; it never builds.** | Building Java on a 2 GB box can freeze it. An image tagged by commit is reproducible and rolls back by tag. |
+| P2 | **The image holds no secrets.** Every value comes from `/opt/medi-scan/.env` on the server, owner-readable only. | The image can be public, and no secret ever reaches git or CI. |
+| P3 | **Only Caddy is exposed.** The backend publishes no port and is reachable only on the internal Docker network. Caddy forwards `/api/*` and `/actuator/health`, and answers 404 to everything else. | Smallest surface. An actuator path that is not in the contract should not be reachable at all. |
+| P4 | **Neon must be able to sleep.** Nothing in the app may touch the database on a timer more often than hourly, and the container healthcheck must not touch it at all. | The free plan allows 100 compute-hours a month. A database kept awake uses roughly 180 at the smallest size and is then suspended. |
+| P5 | **A 2 GB swap file**, with the container limited to about 1.5 GB. | OCR spikes, and a JVM on a 2 GB box has little headroom. |
+| P6 | **Elastic IP plus a DuckDNS name.** | Caddy's certificate needs a name that keeps pointing at the same address. |
+| P7 | **Deploying is one command over SSH** (`deploy/deploy.sh <tag>`), not a push from CI. | No SSH key in GitHub. Fewer secrets, and the deploy is a deliberate act. Can be automated later. |
+| P8 | **Vercel deploys `main`.** Preview deployments do not get the production API as an allowed origin. | `ALLOWED_ORIGIN` names exactly one origin (contract 1.4), and a per-preview URL cannot be in it without widening CORS. |
+| P9 | **Production runs the `prod` profile:** OCR required, `RAG_REQUIRE_REVIEWED=true`, the real CORS origin, new JWT keys, `ADMIN_GOOGLE_SUBS` set, and hourly retention. | Matches the guarantees the earlier phases were built against, and the profile refuses to start if a required variable is missing. |
+
+**CI.** `.github/workflows/ci.yml` runs the backend's `verify` and the client's `lint`, `typecheck`, `test` and `build` on pull requests. `.github/workflows/backend-image.yml` builds and pushes the arm64 image (P1). It authenticates to GHCR with the workflow's own `GITHUB_TOKEN` and holds no other secret.
+
+**After the AWS credits run out:** move the same compose file to Oracle Cloud Always Free (Ampere ARM). The image is already arm64, so only the DNS record, the firewall rules and the env file change.
 
 ---
 
@@ -593,7 +651,9 @@ NEXT_PUBLIC_GOOGLE_CLIENT_ID=<same web client id>
 
 Phase 7 is split into 7a to 7d (see item 8), and **7a and 7b are built before phases 4 and 5**. The frontend foundation — tokens, components, the shell, the API client — is what every later screen is drawn on, and OCR and chat both need a UI to be worth anything. Building it now also means the design system is ported once, against the design docs, rather than retrofitted onto screens that already exist. 7b follows immediately because it is what turns that foundation into something a visitor can actually use, and because OCR and chat both hang off screens it builds: the upload panel and the report page.
 
-The remaining order is **7a → 7b → Phase 4 → Phase 5 → 7c → 7d → Phase 8**. Deployment is Phase 8 and nothing before it. **The current phase is 7d (admin dashboard and polish), the last one before deployment.**
+The remaining order is **7a → 7b → Phase 4 → Phase 5 → 7c → 7d → Phase 8**. Deployment is Phase 8 and nothing before it. **The current phase is 8 (deploy and harden).**
+
+7d's work is built and measured, and one thing it listed is still unrun: the NVDA screen-reader walkthrough, 0 of 11 checks performed (`docs/accessibility.md` 3.2). That keeps 7d formally open and is recorded as unrun rather than passed, but it does not block deployment — `docs/deploy-readiness.md` section 9 says which it is.
 
 1. **Foundation (Phase 1) — done:**
    - Monorepo setup.
@@ -637,11 +697,11 @@ The remaining order is **7a → 7b → Phase 4 → Phase 5 → 7c → 7d → Pha
    - **7a — Foundation — done:** design tokens and the two themes, the 19 design-system components, the app shell, the API client, the lazy guest session, the backend wake check, banners, inline notices and toasts, the six system screens, and the privacy page. Low-level design: `docs/phase-7a-lld.md`.
    - **7b — The product — done:** landing page, the upload panel, samples, report processing, the results and failed states, and the biomarker explainer page. Low-level design: `docs/phase-7b-lld.md`.
    - **7c — Accounts — done:** Sign in with Google, auto sign-in, token refresh, cross-tab logout, the duplicated-tab guard, the CSP entries Google needs, My reports, Account, and Trends. The sign-in control is Google's own rendered button (4.9). Low-level design: `docs/phase-7c-lld.md`.
-   - **7d — Admin and polish — current:** the admin dashboard (4.12), the accessibility pass, performance, SEO and metadata, and the polish and leftovers from the earlier phases. It also makes the chat and OCR counters readable, which is the one backend change in the phase and the only one left in Phase 7. Low-level design: `docs/phase-7d-lld.md`.
+   - **7d — Admin and polish — done, bar one unrun check:** the admin dashboard (4.12), the accessibility pass, performance, SEO and metadata, and the polish and leftovers from the earlier phases. It also makes the chat and OCR counters readable, which is the one backend change in the phase and the only one left in Phase 7. The NVDA screen-reader walkthrough is deferred and unrun. Low-level design: `docs/phase-7d-lld.md`; readiness: `docs/deploy-readiness.md`.
 
    The chat UI is built with Phase 5, on the report page from 7b.
-9. **Deploy and harden (Phase 8):**
-   - arm64 image, EC2 + Caddy + DuckDNS.
-   - Neon.
-   - Budget alert and retention job.
-   - `SECURITY.md`, plus eval results in the README.
+9. **Deploy and harden (Phase 8) — current.** Split in two, because only one half can be done in a repository.
+   - **Part A, in the repo:** the `prod` profile (health groups, hourly retention, the Neon pool, fail-fast on a missing variable), the two CI workflows, `deploy/` (production compose, Caddyfile, the setup, deploy and smoke-test scripts), `.env.production.example`, the frontend's production env, the README, and `docs/deploy.md`. Tested with a local production-like run: Caddy and a local Postgres standing in for Neon. **Nothing is deployed, no account is created, and no secret is written.**
+   - **Part B, going live:** the runbook in `docs/deploy.md` — accounts, the budget alert, Neon, EC2, DuckDNS, the server, Google console, Vercel, then the smoke test and the first week of cost checks. Its prerequisites are in `docs/deploy-readiness.md`; the biomarker page review is the one that blocks chat.
+
+   Section 11 holds the design and the decisions. Low-level design: `docs/phase-8-lld.md`.

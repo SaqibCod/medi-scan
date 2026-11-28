@@ -1,8 +1,10 @@
 # Deploy readiness
 
-What has to be true before Phase 8, and what is true today. **Nothing has been deployed.**
+What has to be true before anything goes live, and what is true today. **Nothing
+has been deployed.**
 
-Written at the end of Phase 7d (`docs/phase-7d-lld.md` section 7).
+Written at the end of Phase 7d (`docs/phase-7d-lld.md` section 7), and kept up to
+date through Phase 8.
 
 ## How to read this
 
@@ -17,6 +19,34 @@ decided not to" are three different things and a single list blurs them.
 | **D. Phase 8 prerequisites** | Must be true before deployment. Sections 1–7, and the decisions in 11. |
 
 **Phase 7d is not complete.** Section 9 is why.
+
+---
+
+## Where Phase 8 stands
+
+Phase 8 is split in two (`docs/plan.md` 11, `docs/phase-8-lld.md`):
+
+- **Part A — preparing the repository.** The `prod` profile, the CI workflows,
+  `deploy/`, the production env example, the README and the runbook, tested
+  against a local production-like stack. No account, no server, no secret.
+- **Part B — going live**, by following **`docs/deploy.md`**. That runbook is the
+  authority on the order, the exact commands, the Neon compute-hour estimate, the
+  costs to watch and the hardening checks to verify on the real box.
+
+**Part B does not start until each of these is done, or accepted in writing.**
+They do not block Part A.
+
+| | Blocker | Status today |
+|---|---|---|
+| 1 | Biomarker pages reviewed, so production chat has an index | **Open — 0 of 21.** Counted, not assumed. Section 1. |
+| 2 | Privacy page has no placeholders | **Clear.** Confirm at deploy time that the date is still honest and the contact address is read. Section 2. |
+| 3 | Evaluation baselines meet their approved limits | **Clear** — extraction, the OCR gate and chat all met theirs. Section 4. |
+| 4 | README written | **Open — the README is stale, not missing.** It still describes Phase 1 and tells readers that uploading a report does not work yet. Rewritten in Part A. |
+
+One blocker is about safety rather than tidiness: with no reviewed page, the
+production RAG index is empty by design and every general question answers "not
+in your report". Shipping chat in that state spends the Phase 5 safety design and
+keeps none of its benefit.
 
 ---
 
@@ -42,7 +72,8 @@ Phase 5 design, and shipping chat in that state would spend the safety and keep 
 benefit.
 
 Nothing in the app can mark a page reviewed; it is a person's judgement written into the
-frontmatter. **The owner reviews them.** Until then this blocks Phase 8.
+frontmatter. **The owner reviews them.** Until then this blocks Part B — going live — and
+nothing in Part A.
 
 ---
 
