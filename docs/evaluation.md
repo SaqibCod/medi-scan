@@ -504,6 +504,25 @@ passed too at 97.2%. That is a gap in the gate rather than a reason to re-grade
 either run, and no threshold was added or changed here — what the limits should
 be is a decision for whoever owns them, recorded as a finding instead.
 
+**Decided in Phase 7d: they stay measured, not gated — for now.** The temptation
+was to add a limit at whatever the accepted run happened to score. That is
+exactly what decision E9 forbids: every limit in `eval/thresholds.json` was
+written *before any result was known*, because "targets chosen after seeing
+results get gamed". Phase 3 LLD section 7 pre-registered a first goal for row
+recall, row precision, flag accuracy, dangerous flag errors, leaks, invented
+numbers, failure rate and the injection case. **It pre-registered none for unit
+or date accuracy**, so there is no honest number to add today.
+
+A retroactive gate would also be the weaker kind of safety: it would have been
+set from the run that exposed the problem, and it would have passed on the day
+it was written. The finding above is the record, and it does its job without
+pretending to be a limit.
+
+**Before the next evaluation,** set a first goal for both on their merits — what
+share of wrong units or borrowed dates is tolerable in a report a person is
+about to read — write it into LLD section 7 the way the others were written, and
+only then add it to `eval/thresholds.json`. Target first, measurement second.
+
 ### Accepted run
 
 2026-11-06, after both fixes. `eval/results/20261106-023446/`, 31/31 cases, 30

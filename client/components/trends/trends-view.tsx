@@ -178,7 +178,7 @@ function Header() {
   );
 }
 
-function TrendsSkeleton() {
+export function TrendsSkeleton() {
   return (
     <div className="py-space-9" aria-hidden="true">
       <span className="ms-skel block" style={{ width: 220, height: 24 }} />

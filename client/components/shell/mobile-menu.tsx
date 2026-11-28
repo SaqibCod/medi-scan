@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Dialog } from "@base-ui/react/dialog";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 
 import { AuthSlot } from "@/components/auth/auth-slot";
 import { IconButton } from "@/components/ds";
@@ -20,8 +21,9 @@ import { headerLinks } from "./nav";
 export function MobileMenu() {
   const [open, setOpen] = useState(false);
   const { user } = useAuth();
+  const pathname = usePathname();
 
-  const links = headerLinks(user !== null);
+  const links = headerLinks(user !== null, user?.role === "ADMIN" && pathname !== "/admin");
 
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>

@@ -40,7 +40,7 @@ test.describe("backend status", () => {
   });
 
   test("recovers by itself once the server wakes", async ({ page }) => {
-    const health = trackHealth(page);
+    const health = await trackHealth(page);
     await page.goto("/");
 
     await expect(page.getByText("Waking up the server.")).toBeVisible({ timeout: 15_000 });

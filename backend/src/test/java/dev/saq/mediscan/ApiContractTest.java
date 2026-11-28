@@ -205,20 +205,24 @@ class ApiContractTest extends PostgresTestBase {
 				.andExpect(status().isOk())
 				.andReturn().getResponse().getContentAsString();
 
-		// Contract section 6.
+		// Contract section 6, at version 2.7.
 		assertThat(fieldsOf(body)).containsExactlyInAnyOrder(
 				"from", "to", "dailyLlmCap", "days", "failuresByCode", "avgProcessingMsBySource",
-				"users", "activeReports");
+				"users", "activeReports", "chat", "ocrLowConfidenceValues");
 
 		JsonNode day = JSON.readTree(body).get("days").get(0);
 		assertThat(fieldsOf(day)).containsExactlyInAnyOrder(
 				"date", "llmCalls", "inputTokens", "outputTokens", "reportsCreated",
-				"reportsFailed", "rateLimitRejections", "maskingConflicts");
+				"reportsFailed", "rateLimitRejections", "maskingConflicts",
+				"chatAnswers", "chatCacheHits", "chatDeclined", "chatNotInContext",
+				"chatNumberStops", "ocrLowConfidenceValues");
 
 		assertThat(fieldsOf(JSON.readTree(body).get("users")))
 				.containsExactlyInAnyOrder("total", "activeLast7Days");
 		assertThat(fieldsOf(JSON.readTree(body).get("activeReports")))
 				.containsExactlyInAnyOrder("guest", "user");
+		assertThat(fieldsOf(JSON.readTree(body).get("chat")))
+				.containsExactlyInAnyOrder("answers", "cacheHits", "declined", "notInContext", "numberStops");
 	}
 
 	@Test
@@ -325,15 +329,23 @@ class ApiContractTest extends PostgresTestBase {
 	}
 
 	@Test
-	@DisplayName("the contract version was bumped for the 2.6 chat changes")
+	@DisplayName("the contract version was bumped for the 2.7 admin fields")
 	void contractVersionIsCurrent() throws Exception {
 		String contract = readContract();
 
-		// Phase 5 changes no shape at all: the chat endpoint was fully specified in 1.0 and is
-		// only now implemented. The bump records three clarifications to 4.4 - what COMPLETE
-		// covers, when the cache applies, and that typed text is masked - so a reader can tell
-		// the documented behaviour apart from what was merely assumed.
-		assertThat(contract).contains("**Version:** 2.6");
+		// Phase 7d adds fields rather than changing any, which 9.2 calls compatible: the five
+		// chat counters and the OCR one have been written since phases 5 and 4 and were simply
+		// unreadable. The entry has to name them, because "the admin endpoint returns more
+		// numbers now" is exactly the kind of change that otherwise reaches a client as a
+		// surprise.
+		assertThat(contract).contains("**Version:** 2.7");
+		assertThat(section(contract, "**2.7 (admin)**", "**2.6 (chat)**"))
+				.contains("chat")
+				.contains("ocrLowConfidenceValues")
+				.contains("chatNumberStops")
+				.contains("compatible");
+
+		// Phase 5's entry is still there, one level further down.
 		assertThat(section(contract, "**2.6 (chat)**", "**2.5 (OCR)**"))
 				.contains("No shape changes")
 				.contains("COMPLETE")

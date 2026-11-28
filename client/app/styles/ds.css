@@ -56,6 +56,10 @@
 .ms-tabs { display: inline-flex; gap: 4px; padding: 4px; border-radius: var(--radius-pill); background: var(--surface-2); }
 .ms-tabs--block { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); width: 100%; }
 .ms-tab { height: 36px; padding: 0 18px; border-radius: var(--radius-pill); border: 0; background: transparent; color: var(--ink-2); font: 500 13px/1 var(--font-sans); cursor: pointer; }
+/* A finger gets the 44px the design system asks for; a mouse keeps the 36px pill the
+   mockups draw. `pointer: coarse` is the honest test — it is the input device that makes a
+   small target hard to hit, not the width of the window. */
+@media (pointer: coarse) { .ms-tab { height: 44px; } }
 .ms-tab[aria-selected="true"] { background: var(--solid); color: var(--on-solid); }
 
 /* Checkbox */
@@ -412,4 +416,84 @@ html, body { transition: background-color .3s ease, color .3s ease; }
   .ms-seriescard__meta { text-align: left; }
   .ms-notenough { grid-template-columns: minmax(0, 1fr); padding: 32px 24px; }
   .ms-notenough__art { display: none; }
+}
+
+/* --- Admin dashboard (7d) ------------------------------------------------- */
+
+.ms-adminhead { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 24px; }
+.ms-adminhead__controls { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
+.ms-adminhead__tabs { display: flex; align-items: center; gap: 12px; }
+.ms-adminhead__meta { font-variant-numeric: tabular-nums; }
+
+/* Six cards on a twelve-column grid: the cap card takes half the row, as `--01` shows. */
+.ms-admincards { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; }
+.ms-admincard { grid-column: span 3; display: flex; flex-direction: column; min-height: 150px; padding: 20px 22px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); }
+.ms-admincard--wide { grid-column: span 6; }
+.ms-admincard__label { font: var(--eyebrow-weight) var(--eyebrow-size)/var(--eyebrow-line) var(--font-mono); letter-spacing: var(--eyebrow-track); text-transform: uppercase; color: var(--ink-3); }
+.ms-admincard__value { margin-top: 10px; font: var(--numeral-l-weight) var(--numeral-l-size)/var(--numeral-l-line) var(--font-sans); letter-spacing: var(--numeral-l-track); color: var(--ink); font-variant-numeric: tabular-nums; }
+.ms-admincard__unit { font: var(--body-weight) var(--body-size)/var(--body-line) var(--font-sans); letter-spacing: 0; color: var(--ink-3); }
+.ms-admincard__note { margin-top: auto; padding-top: 12px; font: var(--body-s-weight) var(--body-s-size)/var(--body-s-line) var(--font-sans); color: var(--ink-2); }
+/* Full-strength ink, with the warning carried by the dot beside it: `--status-warn` is a
+   4.15:1 dot colour, not a 4.5:1 text colour, and colour alone is never the only signal. */
+.ms-admincard__note--warn { display: flex; align-items: center; gap: 8px; color: var(--ink); }
+.ms-admincard__warndot { flex-shrink: 0; width: 8px; height: 8px; border-radius: var(--radius-pill); background: var(--status-warn); }
+
+/* One bar, three jobs: the cap meter and the two proportional lists. */
+.ms-adminbar { position: relative; height: 6px; margin-top: 14px; border-radius: var(--radius-pill); background: var(--surface-2); overflow: hidden; }
+.ms-adminbar__fill { position: absolute; inset: 0 auto 0 0; border-radius: var(--radius-pill); background: var(--accent); }
+.ms-adminbar--warn .ms-adminbar__fill { background: var(--status-warn); }
+.ms-adminbar--cap[data-warn="true"] .ms-adminbar__fill { background: var(--status-warn); }
+
+.ms-admingrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 16px; }
+
+.ms-adminchart, .ms-adminlist, .ms-adminerror { padding: 22px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); }
+.ms-adminchart__head, .ms-adminlist__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 12px; }
+.ms-adminchart__plot { margin-top: 12px; }
+.ms-adminchart__legend { display: flex; flex-wrap: wrap; gap: 14px; }
+.ms-adminchart__key { display: inline-flex; align-items: center; gap: 7px; font: 400 12px/1 var(--font-sans); color: var(--ink-2); }
+.ms-adminchart__swatch { width: 9px; height: 9px; border-radius: 2px; }
+
+.ms-adminlist__rows { display: flex; flex-direction: column; gap: 14px; margin-top: 18px; }
+/* Label top left, count hard right, bar beneath the label. Every cell placed by hand:
+   auto-placement put the count first on the row, which read as a left-hand column of
+   numbers with the names pushed to the right — the mirror image of the mockup. */
+.ms-adminrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto; column-gap: 16px; row-gap: 7px; }
+.ms-adminrow__label { grid-column: 1; grid-row: 1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; min-width: 0; }
+.ms-adminrow .ms-adminbar { grid-column: 1; grid-row: 2; margin-top: 0; }
+.ms-adminrow__count { grid-column: 2; grid-row: 1 / span 2; align-self: center; font-variant-numeric: tabular-nums; }
+
+.ms-admintable { border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); }
+.ms-admintable__summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 56px; padding: 0 22px; cursor: pointer; list-style: none; }
+.ms-admintable__summary::-webkit-details-marker { display: none; }
+.ms-admintable[open] .ms-admintable__summary { border-bottom: 1px solid var(--line); }
+.ms-admintable .ms-tablewrap { margin: 0; padding: 0 22px 22px; }
+.ms-admintable .ms-trendtable th[scope="col"] { white-space: nowrap; padding-right: 20px; }
+.ms-admintable .ms-trendtable td { padding-right: 20px; font-variant-numeric: tabular-nums; }
+
+/* Reserve the height the content will take, so nothing moves when it arrives. */
+.ms-skeleton { display: block; border-radius: var(--radius-sm); background: var(--surface-2); }
+.ms-skeleton--label { width: 40%; height: 11px; }
+.ms-skeleton--value { width: 55%; height: 34px; margin-top: 12px; }
+.ms-skeleton--note { width: 72%; height: 13px; margin-top: auto; }
+.ms-skeleton--chart { height: 248px; }
+.ms-skeleton--list { height: 300px; }
+.ms-skeleton--summary { width: 60%; height: 18px; }
+/* Enough to fill the fold while the role is still unknown (see AdminHeadSkeleton). */
+.ms-skeleton--firstscreen { height: 320px; border-radius: var(--radius-lg); }
+
+@media (max-width: 900px) {
+  .ms-adminhead { flex-direction: column; align-items: stretch; }
+  .ms-adminhead__controls { align-items: stretch; }
+  /* `--02` gives the four tabs the full width and drops the refresh button to the next
+     line. Sharing one row costs the 44px button plus its gap, which is exactly what forces
+     "7 days" to wrap to "7" over "days" — and then pushes the page sideways. */
+  .ms-adminhead__tabs { flex-wrap: wrap; justify-content: flex-end; row-gap: 10px; }
+  .ms-adminhead__tabs .ms-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); width: 100%; }
+  .ms-adminhead__tabs .ms-tab { white-space: nowrap; }
+  .ms-adminhead__meta { text-align: left; }
+  .ms-admincards { grid-template-columns: minmax(0, 1fr); }
+  .ms-admincard, .ms-admincard--wide { grid-column: span 1; min-height: 0; }
+  .ms-admingrid { grid-template-columns: minmax(0, 1fr); }
+  .ms-admintable__summary { padding: 0 18px; }
+  .ms-admintable .ms-tablewrap { padding: 0 18px 18px; }
 }

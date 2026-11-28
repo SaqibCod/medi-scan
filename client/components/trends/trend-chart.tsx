@@ -202,7 +202,20 @@ export function TrendChart({
         the bottom — and the band often reaches the axis, so the labels need the clearance.
       */}
       <ResponsiveContainer width="100%" height={272}>
-        <LineChart data={data} margin={{ top: 24, right: 16, bottom: 20, left: 4 }}>
+        {/*
+          The accessibility layer is off here, which is the other half of the `role="img"`
+          above. Left on, Recharts puts `tabindex="0"` and `role="application"` on its SVG —
+          a nameless tab stop inside an element whose role says its contents are a picture.
+          This card's alternative is the Table tab beside it, so the chart is an image with
+          a name and the numbers are a table, with nothing in between to tab into. The admin
+          charts make the opposite choice and keep the layer, because there the alternative
+          is a disclosure further down the page rather than a tab in the same card.
+        */}
+        <LineChart
+          data={data}
+          margin={{ top: 24, right: 16, bottom: 20, left: 4 }}
+          accessibilityLayer={false}
+        >
           {/* Hairline, solid and recessive: the grid is scenery, not data. */}
           <CartesianGrid stroke="var(--line)" strokeWidth={1} vertical={false} />
 

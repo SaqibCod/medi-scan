@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 
 import { PageContainer } from "@/components/shell/page-container";
-import { TrendsView } from "@/components/trends/trends-view";
+import { TrendsSkeleton, TrendsView } from "@/components/trends/trends-view";
 
 /**
  * Trends.
@@ -13,13 +13,14 @@ import { TrendsView } from "@/components/trends/trends-view";
  */
 export const metadata: Metadata = {
   title: "Your trends",
+  description: "How a value has moved across your saved reports.",
   robots: { index: false, follow: false },
 };
 
 export default function TrendsPage() {
   return (
     <PageContainer>
-      <Suspense fallback={null}>
+      <Suspense fallback={<TrendsSkeleton />}>
         <TrendsView />
       </Suspense>
     </PageContainer>

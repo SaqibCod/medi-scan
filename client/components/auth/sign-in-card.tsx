@@ -76,7 +76,7 @@ export function SignInCard({
       </div>
 
       <div className="ms-signincard__art" aria-hidden="true">
-        <Helix />
+        <Helix width={400} height={330} />
       </div>
     </section>
   );

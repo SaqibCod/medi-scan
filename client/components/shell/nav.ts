@@ -34,8 +34,16 @@ export const NAV_LINKS: NavLink[] = [
  * one header serves both. Adding rather than swapping leaves the shipped page untouched, and
  * a privacy link one click away in a health app is worth the extra slot.
  */
-export function headerLinks(signedIn: boolean): NavLink[] {
-  return signedIn ? [...NAV_LINKS, { href: "/trends", label: "Trends" }] : NAV_LINKS;
+export function headerLinks(signedIn: boolean, admin = false): NavLink[] {
+  if (!signedIn) return NAV_LINKS;
+
+  const links = [...NAV_LINKS, { href: "/trends", label: "Trends" }];
+  // Admins only, and only away from the page itself — on `/admin` the header shows the
+  // "Admin" tag beside the wordmark instead (7d D1, `admin-dashboard--01`). Nobody else ever
+  // sees either one. This is presentation, not protection: the page and the API both check
+  // the role, so hiding the link is only about not offering a door that will not open.
+  if (admin) links.push({ href: "/admin", label: "Admin" });
+  return links;
 }
 
 /** Word for word, on every page that shows results (root CLAUDE.md). */

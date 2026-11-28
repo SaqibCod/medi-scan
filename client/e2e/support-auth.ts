@@ -119,12 +119,15 @@ export interface AuthOptions {
   claimedReportCount?: number;
   newUser?: boolean;
   reportCount?: number;
+  /** Which role the tokens carry. `ADMIN` is what the 7d dashboard specs sign in as. */
+  role?: "USER" | "ADMIN";
   /** Count the calls each endpoint received, so a test can prove "exactly once". */
   calls?: Record<string, number>;
 }
 
 /** The five auth endpoints, answering as the contract says they do. */
 export async function authEndpoints(page: Page, options: AuthOptions = {}) {
+  const role = options.role ?? "USER";
   const calls = options.calls ?? {};
   const bump = (key: string) => {
     calls[key] = (calls[key] ?? 0) + 1;
@@ -139,6 +142,7 @@ export async function authEndpoints(page: Page, options: AuthOptions = {}) {
         tokens({
           claimedReportCount: options.claimedReportCount ?? 0,
           newUser: options.newUser ?? false,
+          user: { ...tokens().user, role },
         }),
       ),
     });
@@ -149,7 +153,7 @@ export async function authEndpoints(page: Page, options: AuthOptions = {}) {
     return route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify(tokens()),
+      body: JSON.stringify(tokens({ user: { ...tokens().user, role } })),
     });
   });
 
@@ -170,7 +174,7 @@ export async function authEndpoints(page: Page, options: AuthOptions = {}) {
       body: JSON.stringify({
         id: "11111111-2222-3333-4444-555555555555",
         displayName: USER_NAME,
-        role: "USER",
+        role,
         createdAt: "2026-10-02T09:30:00Z",
         reportCount: options.reportCount ?? 3,
       }),
@@ -306,4 +310,101 @@ export async function storageKeys(page: Page) {
     local: Object.keys(window.localStorage).sort(),
     session: Object.keys(window.sessionStorage).sort(),
   }));
+}
+
+/**
+ * `GET /api/admin/stats`, with the mockup's own figures (7d).
+ *
+ * The numbers are `admin-dashboard--01`'s, so a screenshot can be held against the mockup
+ * like for like. The per-day rows are generated rather than written out: fourteen days of
+ * fourteen counters is noise, and what the specs check is the arithmetic over them.
+ */
+export function adminStats(over: Record<string, unknown> = {}) {
+  const days = Array.from({ length: 14 }, (_, i) => {
+    const date = new Date(Date.UTC(2026, 9, 8 + i));
+    const created = [88, 84, 52, 50, 68, 64, 124, 60, 52, 43, 57, 110, 107, 74][i];
+    const failed = [6, 5, 4, 3, 5, 4, 8, 4, 3, 2, 4, 6, 6, 5][i];
+    return {
+      date: date.toISOString().slice(0, 10),
+      llmCalls: [305, 298, 182, 171, 248, 205, 455, 192, 186, 158, 190, 338, 336, 212][i],
+      inputTokens: 418230 + i * 1000,
+      outputTokens: 61204 + i * 100,
+      reportsCreated: created,
+      reportsFailed: failed,
+      rateLimitRejections: [14, 9, 11, 8, 12, 10, 22, 9, 11, 7, 10, 16, 15, 8][i],
+      maskingConflicts: [3, 2, 2, 1, 3, 2, 5, 2, 2, 1, 2, 4, 3, 1][i],
+      chatAnswers: [12, 10, 6, 5, 9, 7, 18, 6, 7, 5, 8, 15, 14, 18][i],
+      chatCacheHits: [3, 2, 1, 1, 2, 2, 4, 1, 2, 1, 2, 4, 3, 3][i],
+      chatDeclined: [1, 0, 1, 0, 1, 0, 2, 0, 1, 0, 1, 1, 0, 1][i],
+      chatNotInContext: [2, 1, 0, 1, 1, 1, 3, 0, 1, 1, 1, 1, 1, 0][i],
+      chatNumberStops: 0,
+      ocrLowConfidenceValues: [4, 0, 2, 0, 3, 0, 5, 0, 2, 0, 1, 3, 2, 0][i],
+    };
+  });
+
+  return {
+    from: "2026-10-08",
+    to: "2026-10-21",
+    dailyLlmCap: 500,
+    days,
+    failuresByCode: {
+      UNREADABLE: 27,
+      NO_RESULTS_FOUND: 13,
+      EXTRACTION_FAILED: 9,
+      DOCUMENT_TOO_LONG: 7,
+      LLM_UNAVAILABLE: 5,
+      CAPACITY: 3,
+      INTERRUPTED: 1,
+    },
+    avgProcessingMsBySource: { PDF: 6200, TEXT: 4100, SAMPLE: 3900 },
+    users: { total: 37, activeLast7Days: 12 },
+    activeReports: { guest: 18, user: 95 },
+    chat: { answers: 140, cacheHits: 31, declined: 9, notInContext: 14, numberStops: 0 },
+    ocrLowConfidenceValues: 22,
+    ...over,
+  };
+}
+
+/** Serves the stats endpoint, or refuses it, and records the ranges that were asked for. */
+export async function adminStatsEndpoint(
+  page: Page,
+  options: {
+    /**
+     * A function is read on every request, so a test can change what the endpoint returns
+     * without unrouting and re-routing. That matters here: the dashboard refetches on its
+     * own, and swapping routes underneath a request in flight is a race that passes alone
+     * and fails under load.
+     */
+    body?: Record<string, unknown> | (() => Record<string, unknown>);
+    status?: number;
+    ranges?: string[];
+  } = {},
+) {
+  await page.route(`${API}/api/admin/stats*`, (route: Route) => {
+    const days = new URL(route.request().url()).searchParams.get("days") ?? "";
+    options.ranges?.push(days);
+
+    if (options.status && options.status !== 200) {
+      return route.fulfill({
+        status: options.status,
+        contentType: "application/problem+json",
+        body: JSON.stringify({
+          type: "about:blank",
+          title: "Forbidden",
+          status: options.status,
+          detail: "Admins only.",
+          code: options.status === 403 ? "FORBIDDEN" : "INTERNAL_ERROR",
+          requestId: "e2e-request",
+        }),
+      });
+    }
+
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(
+        typeof options.body === "function" ? options.body() : (options.body ?? adminStats()),
+      ),
+    });
+  });
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { Button, Eyebrow, Helix, Icon } from "@/components/ds";
+import { DESKTOP, useMediaQuery } from "@/lib/use-media-query";
 
 const SECTIONS = [
   { id: "upload", label: "Intro" },
@@ -24,6 +25,19 @@ function focusSection(id: string) {
 }
 
 export function Hero() {
+  /*
+   * One helix, chosen here rather than by two CSS classes.
+   *
+   * Both used to be mounted, with `lg:hidden` and `hidden lg:block` deciding which was seen
+   * — which meant a phone built 688 absolutely-positioned, box-shadowed, animated spans in
+   * order to display 264 of them, and the landing page spent 4.7 s of main-thread time
+   * against 1.5 s on every other route. `display: none` saves the paint, not the DOM.
+   *
+   * Safe to branch on a media query because the helix is decoration: it is already
+   * client-only, it is absolutely positioned, and nothing moves when it arrives.
+   */
+  const desktop = useMediaQuery(DESKTOP);
+
   return (
     // `overflow-x-clip`, not `hidden`: the helix's drift animation makes its inner box wider
     // than the width it is given, which would otherwise give the whole page a horizontal
@@ -31,18 +45,21 @@ export function Hero() {
     // index beside it still sticks — `hidden` would silently break it.
     <section className="relative overflow-x-clip">
       {/* Decorative, once per page, and client-only (F9). */}
-      <div
-        className="pointer-events-none absolute -top-24 right-0 hidden opacity-90 lg:block"
-        aria-hidden="true"
-      >
-        <Helix width={560} height={860} />
-      </div>
-      <div
-        className="pointer-events-none absolute -top-10 right-0 opacity-75 lg:hidden"
-        aria-hidden="true"
-      >
-        <Helix width={300} height={540} />
-      </div>
+      {desktop ? (
+        <div
+          className="pointer-events-none absolute -top-24 right-0 opacity-90"
+          aria-hidden="true"
+        >
+          <Helix width={560} height={860} />
+        </div>
+      ) : (
+        <div
+          className="pointer-events-none absolute -top-10 right-0 opacity-75"
+          aria-hidden="true"
+        >
+          <Helix width={300} height={540} />
+        </div>
+      )}
 
       <div className="relative flex gap-space-8 py-space-9 md:py-space-10">
         <nav aria-label="Sections of this page" className="hidden shrink-0 lg:block">

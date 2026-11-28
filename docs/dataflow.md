@@ -77,7 +77,7 @@ Each report's data changes form as it moves through the pipeline.
 | Data | Where it lives | Contents | Lifetime |
 |---|---|---|---|
 | Daily LLM cap | `llm_usage(day, calls)` | One counter per day | 90 days |
-| Daily stats | `daily_stats(day, …)` | Counts only: tokens, reports created and failed, rate-limit rejections, masking conflicts | 90 days |
+| Daily stats | `daily_stats(day, …)` | Counts only: tokens, reports created and failed, rate-limit rejections, masking conflicts, values OCR read with low confidence, and how chat answers finished (answers, cache hits, declines, not-in-context, number-guard stops) | 90 days |
 | Failures by code | `daily_failure(day, code, count)` | Counts only | 90 days |
 | Processing time | `daily_processing(day, source_type, total_ms, count)` | Totals only | 90 days |
 
@@ -676,6 +676,9 @@ sequenceDiagram
 ```
 
 - **What it reads:** only counters and counts. No report rows, report ids, user ids, or names are returned.
+- **What it returns:** per day and summed over the range — LLM calls and tokens, reports created and failed, rate-limit rejections, masking conflicts, the five chat counters (`answers`, `cacheHits`, `declined`, `notInContext`, `numberStops`) and `ocrLowConfidenceValues`; plus failures by code, average processing time by source, user counts and stored-report counts. Contract section 6 has the shape.
+- **The chat and OCR counters are the safety numbers.** `numberStops` counts the answers the number guard stopped (flow D), and `ocrLowConfidenceValues` counts the values OCR read too unclearly to flag (flow B). Both have been written since Phases 5 and 4; the admin endpoint started returning them in contract 2.7, which is the only way anyone sees them.
+- **Counting an answer is not recording one.** The chat counters say how an answer finished. The question, the answer, the history and the retrieved chunks reach no column here and no response — they never leave memory at all.
 - **Why stats survive retention:** they're stored as daily counters, so they outlive the reports they describe. They're kept for 90 days.
 
 ---

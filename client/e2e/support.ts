@@ -86,17 +86,30 @@ export async function backendAsleep(page: Page) {
 }
 
 /** Counts health checks so a test can watch it recover. */
-export function trackHealth(page: Page) {
+export async function trackHealth(page: Page) {
   const state = { calls: 0, up: false };
 
-  void blockGoogleIdentity(page);
+  // Awaited, not fired and forgotten. With `void` the interception was merely *likely* to
+  // be registered before the first health call, and a real backend listening on 8080 won
+  // the race — the page saw a healthy server, the "waking" banner never appeared, and the
+  // test failed on a machine where nothing was wrong except that the backend was running.
+  await blockGoogleIdentity(page);
 
-  void page.route(`${API}/actuator/health`, (route: Route) => {
+  await page.route(`${API}/actuator/health`, (route: Route) => {
     state.calls += 1;
     return state.up
       ? route.fulfill({ status: 200, contentType: "application/json", body: '{"status":"UP"}' })
       : route.fulfill({ status: 503, contentType: "application/json", body: '{"status":"DOWN"}' });
   });
+
+  // A sleeping server is asleep for every endpoint, not only for its health check. Stubbing
+  // health alone left the rest of the API to whatever was really listening on 8080, and a
+  // developer with the backend running got a page that had been told the server was awake
+  // by a successful `/api/samples` — so the banner never appeared and the test failed for a
+  // reason that had nothing to do with the code.
+  await page.route(`${API}/api/**`, (route: Route) =>
+    state.up ? route.continue() : route.abort("connectionrefused"),
+  );
 
   return state;
 }

@@ -98,9 +98,23 @@ export function ReportsView() {
           </h1>
         </div>
 
-        <Button href="/#upload" icon="upload">
-          {REPORTS_COPY.newReport}
-        </Button>
+        {/*
+          Desktop only, which is both what the mockups show and the fix for a layout shift.
+
+          `my-reports-page--03` puts this button beside the headline; `--05`, the phone
+          view, has no button in the header at all and a full-width one at the foot of the
+          page. We had it in the header at every width, and on a phone that cost 0.168 CLS
+          on every cold load: the header is `flex-wrap`, the headline's faint second line
+          starts as a single space and becomes "Nothing here yet." when auth resolves, the
+          text block widens from 184px to 251px, and the button it no longer fits beside
+          drops to its own line — 84px of everything below it moving down. Measured, not
+          guessed: `header` grew 116 → 200 at 2386 ms with no child growing.
+        */}
+        <span className="hidden md:inline-flex">
+          <Button href="/#upload" icon="upload">
+            {REPORTS_COPY.newReport}
+          </Button>
+        </span>
       </header>
 
       {guest && CAN_SIGN_IN && !showEmpty && (
@@ -171,6 +185,13 @@ export function ReportsView() {
             <p className="t-caption text-center text-ink-3">
               {user ? REPORTS_COPY.footerUser : REPORTS_COPY.footerGuest}
             </p>
+
+            {/* Where `my-reports-page--05` puts it on a phone: last, and full width. */}
+            <div className="w-full md:hidden">
+              <Button href="/#upload" icon="upload" block>
+                {REPORTS_COPY.newReport}
+              </Button>
+            </div>
           </div>
         </>
       )}
@@ -207,7 +228,7 @@ function EmptyState() {
       </div>
 
       <div className="ms-emptyreports__art" aria-hidden="true">
-        <Helix />
+        <Helix width={400} height={330} />
       </div>
     </section>
   );
