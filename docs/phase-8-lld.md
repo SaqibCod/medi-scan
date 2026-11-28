@@ -1,0 +1,300 @@
+# Phase 8: Deploy and harden (low-level design)
+
+Branch for the repo work: `feat/phase-8-deploy`, created from `dev`.
+
+This phase puts Medi-Scan online at $0, and makes it safe to leave running. It has two parts:
+
+| Part | Who | When |
+|---|---|---|
+| **A. Prepare the repo** | Claude Code | Now. No accounts, no secrets, nothing deployed. |
+| **B. Go live** | Me, following `docs/deploy.md`, with Claude Code helping by reading outputs | When I'm ready. The AWS 6-month free period starts when the AWS account is created, so Part B can wait. |
+
+**Target setup**
+
+```text
+Vercel (free)  ── Next.js frontend, deploys from main
+      │ HTTPS
+AWS EC2 t4g.small (ARM, 2 GB) ── Caddy (HTTPS, DuckDNS name) → Spring Boot (Docker image from GHCR)
+      │ TLS
+Neon (free) ── Postgres + pgvector
+```
+
+Fallback after the AWS credits end: Oracle Cloud Always Free (ARM). It uses the same image and compose file.
+
+**References**
+- `docs/plan.md` 11 (deployment) and 10 (configuration).
+- `docs/deploy-readiness.md` (from 7d): the blockers.
+- `SECURITY.md`.
+- `docs/api-contract.md` 1.4 (CORS) and 7 (health).
+
+---
+
+## 1. Blockers before Part B (from `docs/deploy-readiness.md`)
+
+Part B doesn't start until each item is done or I've accepted it in writing:
+1. **Biomarker pages reviewed** (`reviewedOn` set). Production chat only uses reviewed pages (Phase 5 C5).
+2. **Privacy page placeholders filled:** contact email, my name, "last updated".
+3. **Evaluation baselines** meet their approved thresholds (extraction, OCR, chat).
+4. **README** written (section 7).
+
+---
+
+## 2. Decisions (already made, confirm at the approval point)
+
+| # | Decision | Reason |
+|---|---|---|
+| P1 | **Build the image in GitHub Actions** on pushes to `main` (backend paths) and on manual runs. Use a native ARM runner if it's available for this repo, otherwise QEMU with `buildx`. Push to GHCR as `ghcr.io/<owner>/medi-scan-backend:<git-sha>` and `:main`. **The server pulls. It never builds.** | Building Java on a 2 GB box can freeze it. The image is reproducible and can be rolled back by tag. |
+| P2 | **The image holds no secrets.** All config comes from `/opt/medi-scan/.env` on the server (owner-only permissions). | The image can be public. Secrets never touch git or CI. |
+| P3 | **Only Caddy is exposed** (ports 80 and 443). The backend listens on the internal Docker network only. Caddy forwards `/api/*` and `/actuator/health`, and nothing else. | Smallest surface. |
+| P4 | **Neon must be able to sleep** (section 4). The app must not keep the database awake on its own. | The free plan has 100 compute-hours a month. A database that never sleeps uses about 180 at the smallest size, and Neon then suspends it. |
+| P5 | **2 GB swap file on the server.** The container memory limit is about 1.5 GB, with the heap at 60% of it. | OCR spikes and the JVM on a 2 GB box. |
+| P6 | **Elastic IP plus a DuckDNS name.** | A fixed address for Caddy's HTTPS certificate. Public IPv4 is billed either way and comes out of the credits. |
+| P7 | **Deploying the backend is one command** (`deploy/deploy.sh <tag>`) run over SSH. No automatic deploy from CI to the server yet. | Fewer secrets in CI (no SSH key in GitHub). Can be automated later. |
+| P8 | **Vercel deploys the frontend from `main`.** Preview deploys for PRs use the same production API only if I allow it. Default: previews have sign-in off and point to the production API read-only paths (samples, health). Claude Code checks what's practical and proposes. | No surprise traffic, and no CORS confusion. |
+| P9 | **Production profile:** `prod`, with `OCR_ENABLED=true`, `RAG_REQUIRE_REVIEWED=true`, the real CORS origin, new JWT keys, and `ADMIN_GOOGLE_SUBS` set. | Matches earlier phases. |
+
+---
+
+## 3. Part A: repo files (Claude Code)
+
+### 3.1 `.github/workflows/backend-image.yml`
+
+- **Triggers:** push to `main` touching `backend/**` or the workflow, plus `workflow_dispatch`.
+- **Steps:**
+  1. Run `./mvnw verify` (Testcontainers works on GitHub's Linux runners). Skip the `eval` and real-OCR tests if they need things CI doesn't have. The `ocr`-tagged tests may run inside the built image instead (Phase 4 Docker profile).
+  2. Build `linux/arm64` (P1). Also build `linux/amd64` only if it costs little. Oracle's free tier is ARM too.
+  3. Push to GHCR with the SHA and `main` tags, using `GITHUB_TOKEN` with `packages: write` only.
+  4. Print the image size and digest.
+- **Security:** pin third-party actions to a full commit SHA. Least permissions. No secrets besides `GITHUB_TOKEN`.
+
+### 3.2 `.github/workflows/ci.yml` (if it doesn't exist yet)
+
+On PRs to `dev` and `main`: backend `verify` and the client's `lint`, `typecheck`, `test` and `build`. Playwright e2e is optional in CI. Include it only if it is stable there.
+
+### 3.3 `deploy/docker-compose.prod.yml`
+
+- **`backend`:**
+  - image `ghcr.io/<owner>/medi-scan-backend:${TAG}`, `env_file: .env`
+  - `restart: unless-stopped`
+  - memory limit about 1536 MB
+  - healthcheck on the **liveness** endpoint (section 4)
+  - logging `json-file` with `max-size: 10m`, `max-file: 3`
+  - no published ports
+- **`caddy`:**
+  - the official image, pinned by version
+  - ports 80 and 443
+  - the `Caddyfile` mounted read-only
+  - volumes for `/data` and `/config` (certificates persist across restarts)
+  - same log rotation
+- One internal network.
+
+### 3.4 `deploy/Caddyfile`
+
+- `{$DOMAIN}` with an automatic HTTPS certificate.
+- Forward `/api/*` and `/actuator/health` to `backend:8080`. **Return 404 for everything else.**
+- **Headers:** HSTS, `X-Content-Type-Options`, `Referrer-Policy`. Remove the `Server` header.
+- **Forwarding:** Caddy sets `X-Forwarded-For` and `X-Forwarded-Proto`. The backend trusts them only from Caddy (`server.forward-headers-strategy=framework`, plus Tomcat's internal-proxies regex matching the Docker network). Rate limits key on the real client IP. Verify this with a test request.
+- **Streaming:** SSE must not be buffered. Check that chat streams through Caddy with `flush_interval -1`, or whatever the current Caddy docs say.
+- **Request size:** a request body limit slightly above 10 MB.
+
+### 3.5 `deploy/setup-server.sh` (run once by me, over SSH)
+
+Idempotent. It:
+- installs Docker Engine and the compose plugin from Docker's official repository
+- creates the 2 GB swap file and makes it permanent
+- turns on unattended security upgrades
+- creates `/opt/medi-scan` with the compose file and Caddyfile
+- prints the next steps
+
+It never asks for or writes secrets. It tells me to create `.env` by hand from `.env.production.example`.
+
+### 3.6 `deploy/deploy.sh <tag>`
+
+Pulls the given image tag, runs `docker compose up -d`, waits for the backend health check, prints the result, and prunes old images. Keep the previous tag in a file so `deploy.sh --rollback` works.
+
+### 3.7 `deploy/smoke-test.sh <api-url> <site-url>`
+
+Runs against production and prints pass or fail for each check:
+1. `GET /actuator/health` returns `UP`.
+2. Any other actuator path returns 404 through Caddy.
+3. `GET /api/samples` returns 3 samples.
+4. Create a guest session, create a report from the `lipid-panel` sample, poll to `DONE`, check the flags, then delete it. This costs 2 AI calls.
+5. A CORS preflight from the site origin passes, and from another origin fails.
+6. The site's response has the CSP header, and the API's has HSTS.
+7. Port 8080 is not reachable from outside.
+8. A chat question on the report streams events. Skip it with a flag to save quota.
+
+### 3.8 `.env.production.example`
+
+Every production variable, with a one-line comment each. **No values**, except harmless defaults. Each variable is marked `SECRET` or `public`. Include the Neon pool settings (section 4).
+
+### 3.9 Backend production config (small code and config changes)
+
+- **Health groups:**
+  - a **liveness** endpoint that does not touch the database, for the Docker healthcheck
+  - the public `/actuator/health` keeps its contract meaning: `503` if the database is down
+  - check in Context7 how Spring Boot 4 exposes health groups (`liveness`, `readiness`)
+- **Retention schedule** in `prod`: hourly instead of every 15 minutes, by property, so the database isn't woken 96 times a day (section 4).
+- **The `prod` profile** fails fast if any required variable is missing, naming the variable, never its value.
+- **No change** to behaviour, the API, or the contract.
+
+### 3.10 Frontend production config
+
+- `client/.env.example` lists `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_GOOGLE_CLIENT_ID`, `NEXT_PUBLIC_REPO_URL` and the feature flags.
+- The CSP's `connect-src` takes the API URL from the env, as 7a built it. Check it builds correctly for a production URL.
+- A note in `docs/deploy.md` on Vercel settings: root directory `client/`, Node version, production branch `main`, and preview behaviour (P8).
+
+### 3.11 `docs/deploy.md`: the Part B runbook
+
+Step by step, with exact commands and where to click, in this order:
+1. **Accounts:** GitHub (GHCR is on), Neon, Vercel, DuckDNS, and AWS last (it starts the 6-month clock).
+2. **AWS safety first:** a budget alert at $1, and a check that the account is on the free plan.
+3. **Neon:**
+   - create the project in the region nearest the AWS region
+   - set compute size to the minimum, and max autoscaling low (for example 0.25 to 0.5)
+   - keep scale-to-zero on
+   - run `CREATE EXTENSION IF NOT EXISTS vector;` if Flyway doesn't
+   - copy the **direct** (non-pooled) connection string, ending in `sslmode=require`
+4. **EC2:**
+   - t4g.small, an Ubuntu LTS ARM image, 20 to 30 GB gp3 disk, an SSH key (never a password)
+   - security group: 80 and 443 from anywhere, 22 from my IP only
+   - attach an Elastic IP
+5. **DuckDNS:** create the name and point it at the Elastic IP.
+6. **Server:** SSH in, run `setup-server.sh`, create `.env` from the example with `chmod 600`, then run `deploy.sh <sha>`.
+7. **Google console:** add the Vercel URL (and the custom domain, if any) to the authorized JavaScript origins.
+8. **Vercel:** import the repo, set the env vars, and deploy `main`.
+9. **Merge:** I merge `dev` → `main` through a PR. Actions builds the image, and Vercel deploys.
+10. **Smoke test** (3.7), then sign in once and set my Google `sub` in `ADMIN_GOOGLE_SUBS` if it isn't set yet, then redeploy.
+11. **After launch:**
+    - **Watch for the first week:** the AWS bill, Neon compute-hours, the Gemini daily cap, and the server memory (`docker stats`, `free -h`).
+    - **Routine update:** merge to `main`, then on the server `deploy.sh <new sha>`.
+    - **Rollback:** `deploy.sh --rollback`.
+    - **Rotating the JWT key:** follow contract 2.8.
+    - **Moving to Oracle Cloud** when the AWS credits end: the same steps with Oracle's ARM VM and its firewall rules. Note the differences.
+
+---
+
+## 4. Keeping Neon asleep (P4)
+
+Neon free: 100 compute-hours a month, scale-to-zero after 5 minutes idle. Anything that touches the database every few minutes keeps it awake all month.
+
+- **HikariCP:**
+  - `minimumIdle: 0`
+  - `idleTimeout` under 5 minutes (for example 2 minutes)
+  - `maxLifetime` under Neon's limits
+  - `maximumPoolSize: 5`
+  - no keepalive query
+  - a connection timeout long enough for a cold start (for example 15 s)
+  - check the property names for this Boot version in Context7
+- **Docker healthcheck:** uses liveness, which doesn't touch the database (3.9).
+- **Scheduled jobs:**
+  - retention runs hourly in `prod`
+  - daily jobs stay daily
+  - nothing else polls the database
+- **Startup indexing** (Phase 5) runs once per start. Fine.
+- **Real visits** wake it, which is the intended use. The frontend's "starting up" banner covers the cold start.
+- **Estimate in `docs/deploy.md`:** with hourly jobs, about 24 short wakes a day. Show the compute-hour estimate with the formula, and how to check actual usage in the Neon console.
+
+---
+
+## 5. Hardening checklist (in `SECURITY.md`, verified in Part B)
+
+- SSH: key only, port 22 limited to my IP, no root login with a password.
+- Automatic security updates are on.
+- Only ports 80 and 443 are open. The backend port is not published.
+- `.env` is owner-readable only, never in git, never printed by any script.
+- The image runs the app as a non-root user. Check the Dockerfile from Phase 1 and fix it if needed.
+- Logs: rotation on, no report content (already tested), no tokens.
+- **Production CORS:** the Vercel URL only. Previews only if P8 allows them.
+- **CSP:** the production build has the nonce CSP. No `unsafe-eval`.
+- **Secrets are new for production:** JWT keys, the Gemini key (a separate key from development if possible), Neon credentials.
+- **Rate limits and the daily cap** use production values.
+- **Admin:** only my `sub`.
+
+---
+
+## 6. Costs to watch (in `docs/deploy.md`)
+
+| Item | Free limit | Where to check |
+|---|---|---|
+| AWS credits | $100 at sign-up (up to $200), plan ends after 6 months or when credits run out | Billing console, the $1 budget alert |
+| t4g.small, public IPv4, EBS | Paid from credits | Cost Explorer after a few days |
+| Neon | 100 compute-hours a month, 1 GB storage | Neon console usage page |
+| Vercel Hobby | 100 GB transfer, 1M function calls, personal use | Vercel usage page |
+| Gemini | Free-tier daily limits per model | AI Studio. The app's own cap stops it first |
+| GHCR | Free for public images | GitHub packages page |
+
+Check the current numbers when doing Part B. Free tiers change.
+
+---
+
+## 7. README (part of Part A)
+
+The README is what most people read. It contains:
+1. a one-line description, the live link, a demo video link, and 3 or 4 screenshots (from the 7d visual review)
+2. what it does and what it doesn't ("not medical advice")
+3. an architecture diagram (from `docs/dataflow.md`)
+4. the key design decisions, short (from `projects-medi-scan.md` in my portfolio knowledge base, kept in sync)
+5. **evaluation results** with the real baseline numbers, and how to run the evaluation
+6. privacy and security summary, linking `SECURITY.md`
+7. tech stack, and how to run it locally (Docker Compose, env vars, the fake LLM provider)
+8. known limits (free tiers, cold starts, English only, address masking)
+9. a note that it was designed by me and built phase by phase with Claude Code, with the design docs in `docs/`
+
+**Visibility:** keep internal-only files out of the public repo as I've set them up (`backend/CLAUDE.md` stays ignored). Ask me before changing what is public.
+
+---
+
+## 8. Tests and checks (Part A)
+
+1. CI workflows pass on a test branch (they run on PRs to `dev`, so open a draft PR **only when I ask**, or show me a local `act` dry run if available).
+2. `docker compose -f deploy/docker-compose.prod.yml config` validates with a dummy `.env`.
+3. **A local production-like run:**
+   - the prod compose file with a local Caddy on `localhost` and a local Postgres standing in for Neon
+   - the backend healthcheck uses liveness
+   - chat streams through Caddy without buffering
+   - the 11 MB request limit works
+   - other actuator paths are blocked
+   - rate limits see the real client IP (send `X-Forwarded-For` from outside Caddy and show it's ignored)
+4. `smoke-test.sh` passes against that local stack.
+5. **The Hikari settings** let a local Postgres connection close when idle (show the pool going to 0).
+6. `shellcheck` on every script, if available.
+
+---
+
+## 9. Docs to update (first, before code)
+
+1. **`docs/plan.md`:**
+   - section 11: the final deployment design (P1 to P9)
+   - section 14: Phase 8 as current
+   - section 10: the production variables
+2. **`SECURITY.md`:** section 5.
+3. **`docs/deploy.md`:** new (3.11).
+4. **`docs/deploy-readiness.md`:** link to `docs/deploy.md`, and the blocker status.
+5. **`backend/CLAUDE.md`** (on disk only, never committed): the health groups and the `prod` retention schedule.
+
+---
+
+## 10. Done checklist
+
+**Part A (this branch):**
+1. All files in section 3, the README, and the docs. CI is green.
+2. The local production-like run and `smoke-test.sh` pass.
+3. Nothing deployed, no account created, no secret written anywhere.
+
+**Part B (later, me):**
+1. Every blocker in section 1 is cleared.
+2. The runbook is followed. `smoke-test.sh` passes against production.
+3. The hardening checklist is verified.
+4. The first week of cost checks is done.
+5. The live link is in the README and in my portfolio knowledge base.
+
+---
+
+## 11. Open items for the final report (Part A)
+
+- The GitHub runner used for ARM, the build time, and the image size.
+- The Caddy SSE setting that worked.
+- The Neon compute-hour estimate.
+- Anything in the Phase 1 Dockerfile that changed (non-root user, layers).
+- What's still blocking Part B.
