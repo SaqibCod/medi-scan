@@ -95,11 +95,32 @@ EXPOSE 8080
 # background threads and loses memory to them.
 ENV JAVA_OPTS="-XX:MaxRAMPercentage=60 -XX:+UseSerialGC -XX:+ExitOnOutOfMemoryError -Djava.security.egd=file:/dev/./urandom"
 
-# Compose and Caddy both need to know when the app is actually serving, not just
-# when the process has started. Spring takes seconds to come up and the first
-# Neon query after an idle spell is slow, hence the generous start period.
+# Compose needs to know when the app is actually serving, not just when the
+# process has started. Spring takes seconds to come up, hence the start period.
+#
+# Two things here were wrong before phase 8 and are deliberate now.
+#
+# /bin/bash, not /bin/sh. `/dev/tcp` is a bash built-in, and /bin/sh in this
+# image is dash:
+#
+#   $ docker run --rm eclipse-temurin:21-jre-noble sh -c 'exec 3<>/dev/tcp/127.0.0.1/1'
+#   sh: 1: cannot create /dev/tcp/127.0.0.1/1: Directory nonexistent
+#
+# So the check could never pass, on any container, ever - it just reported
+# unhealthy three retries after the start period, and anything waiting on
+# `condition: service_healthy` would have waited forever. bash 5.2 is already in
+# the image, so the fix costs nothing; curl would have meant a new package.
+#
+# /actuator/health/liveness, not /actuator/health. The liveness group reports
+# whether this application is running and says nothing about the database, which
+# is the whole point: this check runs every 30 seconds for as long as the
+# container lives, and production's Postgres (Neon) suspends itself after five
+# idle minutes to stay inside a 100 compute-hour plan. A healthcheck on the
+# database-backed endpoint is 2,880 queries a day - the database would never
+# sleep and the plan would be gone in a fortnight (docs/plan.md 11, P4).
+# /actuator/health is unchanged for callers and still reports the database.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=90s --retries=3 \
-    CMD ["/bin/sh", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '\"status\":\"UP\"' <&3"]
+    CMD ["/bin/bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /actuator/health/liveness HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '\"status\":\"UP\"' <&3"]
 
 # Shell form so $JAVA_OPTS is expanded. `exec` keeps Java as PID 1 so it receives
 # SIGTERM directly and shuts down gracefully instead of being killed after the

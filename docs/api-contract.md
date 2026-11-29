@@ -1172,7 +1172,8 @@ export interface ProblemDetail {
 ## 11. Changelog
 
 **2.8 (deploy)**
-- **No shape changes.** No endpoint, field, enum, error code or SSE event changed, and `GET /actuator/health` (7) behaves exactly as it did: `UP`, `503 DOWN` when the database is unreachable, details hidden.
+- **No shape changes.** No endpoint, field, enum, error code or SSE event changed.
+- **`GET /actuator/health` now actually answers `503 DOWN` when the database is unreachable (7).** It was specified that way from the start and did not do it: `GuestAuthFilter` opened a transaction on every request that carried no bearer token, so with the database down the request failed in the filter and came back `401 AUTH_REQUIRED` — an authentication error on an endpoint that takes no credential, and not a status the client's "starting up" handling knows what to do with. The filter now resolves a session token only when one was sent. No documented behaviour changed; one undocumented behaviour stopped happening.
 - **`GET /actuator/health/liveness` is documented as internal (7).** It already existed — Spring Boot enables the liveness and readiness groups by default — but nothing said so, and the security chain did not permit it. It now does, because the container's healthcheck calls it every 30 seconds and that check must not touch the database: production's compute suspends after five idle minutes, and a database-backed healthcheck would keep it awake permanently. It is not part of this API, clients must not call it, and the production proxy answers `404` to it.
 - **Still only `health` is exposed.** `management.endpoints.web.exposure.include` is unchanged, and `HealthEndpointTest` asserts that `/actuator/env`, `/actuator/beans` and `/actuator/metrics` are not served.
 
