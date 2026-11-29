@@ -240,7 +240,7 @@ check_cors() {
 # --- 6. security headers ----------------------------------------------------
 
 check_security_headers() {
-	local api_headers site_headers
+	local api_headers
 
 	api_headers=$(headers_of "${API_URL}/actuator/health")
 
@@ -264,6 +264,14 @@ check_security_headers() {
 	else
 		pass "the API does not advertise its server software"
 	fi
+}
+
+# Its own check, not part of the API's. The two were one function until an
+# unreachable API returned early and took this check out of the report altogether -
+# a check that silently stops being printed is worse than one that fails, because
+# nobody notices it has gone.
+check_site_csp() {
+	local site_headers
 
 	if [ -z "${SITE_URL}" ]; then
 		skipped "the site's CSP (no site URL given)"
@@ -271,10 +279,18 @@ check_security_headers() {
 	fi
 
 	site_headers=$(headers_of "${SITE_URL}")
-	if printf '%s' "${site_headers}" | grep -qi '^content-security-policy:'; then
+
+	# Three outcomes, not two. A site that does not answer is a different thing from
+	# a site that answers without the header: the first means there is no frontend
+	# deployed yet - which is the normal state when the backend is brought up first -
+	# and reporting that as a failure trains people to ignore a red line. Only a site
+	# that is actually serving and has no policy is a finding.
+	if [ -z "${site_headers}" ]; then
+		skipped "the site's CSP (${SITE_URL} did not respond - not deployed yet?)"
+	elif printf '%s' "${site_headers}" | grep -qi '^content-security-policy:'; then
 		pass "the site sends a Content-Security-Policy"
 	else
-		failure "the site did not send a Content-Security-Policy"
+		failure "the site is serving but sent no Content-Security-Policy"
 	fi
 }
 
@@ -351,6 +367,7 @@ main() {
 
 	heading "The surface is what it should be"
 	check_security_headers
+	check_site_csp
 	check_cors
 	check_backend_port_closed
 
