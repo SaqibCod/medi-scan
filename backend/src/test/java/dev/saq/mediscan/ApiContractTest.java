@@ -329,16 +329,30 @@ class ApiContractTest extends PostgresTestBase {
 	}
 
 	@Test
-	@DisplayName("the contract version was bumped for the 2.7 admin fields")
+	@DisplayName("the contract version was bumped for the 2.8 liveness note")
 	void contractVersionIsCurrent() throws Exception {
 		String contract = readContract();
 
-		// Phase 7d adds fields rather than changing any, which 9.2 calls compatible: the five
-		// chat counters and the OCR one have been written since phases 5 and 4 and were simply
-		// unreadable. The entry has to name them, because "the admin endpoint returns more
-		// numbers now" is exactly the kind of change that otherwise reaches a client as a
-		// surprise.
-		assertThat(contract).contains("**Version:** 2.7");
+		// Phase 8 changes no shape at all. It is in the changelog for two reasons, and both
+		// are the kind of thing that reaches a client as a surprise otherwise:
+		//
+		//   - /actuator/health/liveness exists and is now permitted without a credential. It
+		//     is the container's own healthcheck, deliberately not part of this API, and the
+		//     production proxy 404s it. Saying so is what stops it being treated as public.
+		//   - /actuator/health finally answers 503 when the database is down, which it was
+		//     always specified to do and did not: a filter opened a transaction on every
+		//     anonymous request, so the request failed as 401 AUTH_REQUIRED instead.
+		assertThat(contract).contains("**Version:** 2.8");
+		assertThat(section(contract, "**2.8 (deploy)**", "**2.7 (admin)**"))
+				.contains("No shape changes")
+				.contains("/actuator/health/liveness")
+				.contains("internal")
+				.contains("503")
+				.contains("401 AUTH_REQUIRED");
+
+		// Phase 7d's entry is still there, one level further down. It adds fields rather than
+		// changing any, which 9.2 calls compatible: the five chat counters and the OCR one had
+		// been written since phases 5 and 4 and were simply unreadable.
 		assertThat(section(contract, "**2.7 (admin)**", "**2.6 (chat)**"))
 				.contains("chat")
 				.contains("ocrLowConfidenceValues")
