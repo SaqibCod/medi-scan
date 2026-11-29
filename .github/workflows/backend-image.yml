@@ -101,6 +101,11 @@ jobs:
       # published by this point, and a summary table is not a reason to fail a run
       # that succeeded. RepoDigests in particular is only populated by the push, so
       # it is the one field here that can legitimately be missing.
+      # A note on the size, because it is easy to quote the wrong one. `docker image
+      # inspect` reports the sum of the layer blobs, which are compressed - so it is
+      # roughly the download, not the footprint. Measured on an arm64 build of this
+      # Dockerfile: ~217 MB by inspect, ~486 MB actually on disk. Both are useful and
+      # they are not the same number, so the label below says which this is.
       - name: Report the image
         continue-on-error: true
         run: |
@@ -114,7 +119,7 @@ jobs:
             echo "|---|---|"
             echo "| Tag | \`${{ github.sha }}\` |"
             echo "| Platform | \`linux/arm64\` |"
-            echo "| Size (uncompressed) | $((SIZE_BYTES / 1024 / 1024)) MB |"
+            echo "| Size (layer blobs, ≈ the pull) | $((SIZE_BYTES / 1024 / 1024)) MB |"
             echo "| Digest | \`${DIGEST#*@}\` |"
             echo
             echo "Deploy it with \`deploy/deploy.sh ${{ github.sha }}\` on the server."
