@@ -170,6 +170,8 @@ Every production variable, with a one-line comment each. **No values at all** â€
 
 ### 3.11 `docs/deploy.md`: the Part B runbook
 
+**Written.** Every command in it is one that exists in the repository, checked against the scripts rather than paraphrased. Beyond the order below it also carries: an **outstanding-verification list** (section 2) naming the nine things only a real deployment can establish, none of them described as done; the Neon estimate as a **formula with its assumptions stated** and labelled arithmetic rather than a bill; the **`NEXT_PUBLIC_*` build-time trap** â€” those values are compiled in, so changing one in Vercel does nothing until a redeploy, and because the API origin is also compiled into the CSP's `connect-src`, a stale build blocks the right API rather than merely calling the wrong one; a **known-issues** section (including `LlmProviderGuard`'s misleading `fake` message); and a **troubleshooting table** keyed by symptom.
+
 Step by step, with exact commands and where to click, in this order:
 1. **Accounts:** GitHub (GHCR is on), Neon, Vercel, DuckDNS, and AWS last (it starts the 6-month clock).
 2. **AWS safety first:** a budget alert at $1, and a check that the account is on the free plan.
