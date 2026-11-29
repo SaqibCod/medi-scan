@@ -1,0 +1,106 @@
+name: CI
+
+# Pull requests only. Pushes to `dev` are already covered by the pull request that
+# merged them, and a push to `main` triggers backend-image.yml, which runs the same
+# backend verify before it publishes anything.
+on:
+  pull_request:
+    branches: [dev, main]
+  workflow_dispatch:
+
+# No token at all by default; each job asks for exactly what it needs. Nothing here
+# writes anything, so `contents: read` is the whole of it.
+permissions: {}
+
+# A new push to the same pull request makes the previous run pointless.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: backend verify
+    # arm64 on purpose, not ubuntu-latest. Production is an arm64 box and the image
+    # is built for linux/arm64, so the tests run on the architecture that ships -
+    # which matters most for the OCR tests, since those run a native Tesseract
+    # binary rather than Java. Free and unlimited on public repositories.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up Java 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      # The `ocr`-tagged tests call TesseractAvailable.orSkip(), so without this they
+      # skip quietly and CI would report green on an untested OCR pipeline. Ubuntu
+      # 24.04 ships the same Tesseract 5 line the runtime image installs, so these
+      # run against the version production uses.
+      - name: Install Tesseract
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng
+          tesseract --version
+
+      # Integration tests use Testcontainers with a real pgvector Postgres; Docker is
+      # preinstalled on this runner and the pgvector image publishes arm64.
+      #
+      # The `eval` tests are excluded from verify by design: they call the real model
+      # and cost quota (backend/CLAUDE.md, "Testing").
+      - name: Verify
+        working-directory: backend
+        run: ./mvnw -B -ntp verify
+
+  client:
+    name: client checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+
+      - name: Install
+        working-directory: client
+        run: npm ci
+
+      - name: Lint
+        working-directory: client
+        run: npm run lint
+
+      - name: Typecheck
+        working-directory: client
+        run: npm run typecheck
+
+      - name: Test
+        working-directory: client
+        run: npm test
+
+      # Builds with the env defaults, which is what a developer gets. The production
+      # CSP is checked separately by proxy.test.ts, which asserts connect-src for a
+      # real https API origin.
+      - name: Build
+        working-directory: client
+        run: npm run build
+
+# Playwright is deliberately not here. The suite is 604 tests across two projects and
+# needs a running backend and a database to be meaningful, not a stub - and a stub is
+# exactly what made the Phase 7d layout-shift measurements wrong (docs/deploy-readiness.md
+# section 8). Running it against a stub in CI would buy confidence that has already been
+# shown to be false. It stays a local command until there is a reason to wire the whole
+# stack up here.

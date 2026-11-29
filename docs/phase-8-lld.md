@@ -60,16 +60,21 @@ Part B doesn't start until each item is done or I've accepted it in writing:
 ### 3.1 `.github/workflows/backend-image.yml`
 
 - **Triggers:** push to `main` touching `backend/**` or the workflow, plus `workflow_dispatch`.
+- **Runner: `ubuntu-24.04-arm`, natively.** GitHub's standard runners are "free and unlimited on public repositories", and that includes the arm64 ones (4 cores, 16 GB). So there is **no QEMU and no cross-build** — which was the risk this phase was most worried about, since emulated arm64 Java builds run 15–30 minutes.
 - **Steps:**
-  1. Run `./mvnw verify` (Testcontainers works on GitHub's Linux runners). Skip the `eval` and real-OCR tests if they need things CI doesn't have. The `ocr`-tagged tests may run inside the built image instead (Phase 4 Docker profile).
-  2. Build `linux/arm64` (P1). Also build `linux/amd64` only if it costs little. Oracle's free tier is ARM too.
-  3. Push to GHCR with the SHA and `main` tags, using `GITHUB_TOKEN` with `packages: write` only.
-  4. Print the image size and digest.
-- **Security:** pin third-party actions to a full commit SHA. Least permissions. No secrets besides `GITHUB_TOKEN`.
+  1. Run `./mvnw verify`. Testcontainers works: Docker is preinstalled on the arm64 runner image and `pgvector/pgvector:pg16` publishes an arm64 manifest (both verified). The **`ocr`-tagged tests actually run**, because the job installs `tesseract-ocr` and `tesseract-ocr-eng` — Ubuntu 24.04 ships the same Tesseract 5 line the runtime image installs, so they run against production's version on production's architecture. Without that install they would call `TesseractAvailable.orSkip()` and CI would report green on an untested OCR pipeline. The `eval` tests stay excluded: they spend real model quota.
+  2. Build `linux/arm64` **only**. Not amd64: EC2 is arm64 and the Oracle fallback is arm64, so a second manifest costs a job and a manifest list for something nothing runs.
+  3. Push to GHCR with the SHA and `main` tags, using `GITHUB_TOKEN` with `packages: write` only. The `main` tag is pushed only when the ref really is `main`, so a `workflow_dispatch` from a branch cannot move it.
+  4. Print the image size and digest, into the run summary. That step is `continue-on-error`: the image is published by then, and a summary table is not a reason to fail a good run.
+- **Security:** actions pinned to a full commit SHA (verified against their tags, not copied), top-level `permissions: {}` with each job asking for its own, and **no third-party actions at all** in this workflow. Plain `docker login`/`build`/`push` replaces `setup-buildx-action`, `build-push-action`, `login-action` and `metadata-action` — on a native arm64 runner they add nothing, and keeping them out means four fewer dependencies in the supply chain of the one workflow that holds a registry write token. No secret besides `GITHUB_TOKEN`.
 
 ### 3.2 `.github/workflows/ci.yml` (if it doesn't exist yet)
 
-On PRs to `dev` and `main`: backend `verify` and the client's `lint`, `typecheck`, `test` and `build`. Playwright e2e is optional in CI. Include it only if it is stable there.
+It did not exist — the repository had no CI at all before this phase.
+
+On PRs to `dev` and `main` (plus `workflow_dispatch`): backend `verify` and the client's `lint`, `typecheck`, `test` and `build`, as two parallel jobs. The backend job runs on `ubuntu-24.04-arm` for the same reason the image build does — the OCR tests run a native binary, so the architecture is part of what is being tested. The client job runs on `ubuntu-latest`; a Next.js build is not architecture-sensitive.
+
+**Playwright is deliberately excluded.** It is 604 tests across two projects and needs a running backend and a real database to mean anything. Phase 7d is the evidence: its layout-shift numbers were taken against a 40-line stub and did not survive contact with the real backend (`docs/deploy-readiness.md` section 8, "the CLS figures were taken against a stub"). Running the suite against a stub in CI would buy exactly the confidence that has already been shown to be false, so it stays a local command.
 
 ### 3.3 `deploy/docker-compose.prod.yml`
 

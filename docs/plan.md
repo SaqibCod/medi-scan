@@ -596,6 +596,8 @@ Neon (free) ── Postgres + pgvector
 
 **CI.** `.github/workflows/ci.yml` runs the backend's `verify` and the client's `lint`, `typecheck`, `test` and `build` on pull requests. `.github/workflows/backend-image.yml` builds and pushes the arm64 image (P1). It authenticates to GHCR with the workflow's own `GITHUB_TOKEN` and holds no other secret.
 
+Both run the backend on a **native `ubuntu-24.04-arm` runner**, free and unlimited for public repositories, so there is no cross-building under emulation and the OCR tests exercise a native Tesseract on the architecture production runs. Actions are pinned to commit SHAs, and the image workflow uses the `docker` CLI directly rather than any third-party action.
+
 **After the AWS credits run out:** move the same compose file to Oracle Cloud Always Free (Ampere ARM). The image is already arm64, so only the DNS record, the firewall rules and the env file change.
 
 ---
