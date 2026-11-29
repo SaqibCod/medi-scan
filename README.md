@@ -231,7 +231,7 @@ That independence has a cost worth knowing — Phase 7d's layout-shift numbers w
 taken against a stub and did not survive contact with the real backend, which is
 why `e2e:live` exists and why the two are not interchangeable.
 
-Current counts: **1,438** backend tests, **628** frontend unit tests, and **604**
+Current counts: **1,438** backend tests, **629** frontend unit tests, and **604**
 Playwright tests (601 run, 3 skipped behind a viewport guard). Accessibility: 204
 axe runs with zero violations at any impact level — see "known limits" for what
 that does *not* cover.
