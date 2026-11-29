@@ -1,0 +1,126 @@
+# Medi-Scan production stack: Caddy in front, Spring Boot behind, nothing else.
+#
+# Postgres is deliberately absent - production uses Neon, off the box, to save the
+# 2 GB of RAM and the AWS credits (docs/plan.md 11).
+#
+# Deployed to /opt/medi-scan/ alongside the Caddyfile and a hand-written .env.
+# Run it through deploy/deploy.sh rather than by hand: the script pulls first, waits
+# for health, and rolls back to the previous tag if anything fails.
+name: medi-scan
+
+services:
+  backend:
+    # Built and published by .github/workflows/backend-image.yml, for linux/arm64.
+    # The server pulls; it never builds (P1).
+    #
+    # TAG defaults to `main` so that a bare `docker compose ps`, `logs` or `config`
+    # works without an environment variable. deploy.sh always passes an explicit
+    # commit tag, because "whatever main points at now" is not something to roll
+    # back to.
+    image: ${BACKEND_IMAGE:-ghcr.io/saqibcod/medi-scan-backend}:${TAG:-main}
+
+    # Every value the application reads, including every secret, comes from this
+    # file - owner-readable only, written by hand on the server, never in git and
+    # never in the image (P2). See .env.production.example for the list.
+    env_file: .env
+
+    restart: unless-stopped
+
+    # No `ports`. This is the single most important line in the file: the backend is
+    # reachable only as `backend:8080` on the internal network below, so the only way
+    # in from the internet is through Caddy (P3). Publishing 8080 "just for
+    # debugging" would expose the API with no TLS and no proxy rules.
+
+    # 1.5 GB of the box's 2 GB, leaving room for Caddy, the OS and the page cache.
+    # The JVM takes 60% of this as heap (-XX:MaxRAMPercentage in the Dockerfile) and
+    # the rest is Tesseract's native allocations, which live outside the heap.
+    #
+    # `mem_limit`, not `deploy.resources.limits.memory`: `deploy` is an optional part
+    # of the Compose spec and is ignored by implementations that do not do
+    # orchestration, which is exactly what plain `docker compose up` is.
+    #
+    # Swap is left unbounded on purpose. The box has a 2 GB swap file (P5) and an OCR
+    # spike that swaps for a few seconds is better than one that gets the process
+    # killed.
+    mem_limit: 1536m
+
+    # The healthcheck comes from the image's own HEALTHCHECK and is not repeated
+    # here, so there is one definition of what "healthy" means. It asks
+    # /actuator/health/liveness, which reports whether the application is running and
+    # says nothing about the database - so this check, which runs every 30 seconds for
+    # as long as the container lives, cannot keep Neon's compute awake (P4).
+
+    # Shutdown: the job executor is given 10 seconds to finish
+    # (mediscan.jobs.shutdown-grace), so allow a little more before SIGKILL.
+    stop_grace_period: 20s
+
+    # 30 MB of logs per container, at most. The box has a small disk and an
+    # unrotated json-file log is the classic way to fill it.
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+    networks: [internal]
+
+  caddy:
+    # Pinned. An unpinned `caddy:latest` would change the TLS stack underneath a
+    # running site at the next `docker compose pull`.
+    image: caddy:2.11.9
+
+    restart: unless-stopped
+
+    # The only published ports on the box. 80 is not optional: it is how Let's
+    # Encrypt's HTTP-01 challenge reaches Caddy, and how a plain-HTTP visitor gets
+    # redirected to HTTPS.
+    #
+    # UDP 443 (HTTP/3) is deliberately not published. It would need another hole in
+    # the security group for a protocol this API does not need.
+    ports:
+      - "80:80"
+      - "443:443"
+
+    # Caddy gets exactly one variable, and no env_file. It has no business holding
+    # the database password or the model key, and a container that cannot read a
+    # secret cannot leak one.
+    environment:
+      DOMAIN: ${DOMAIN:?DOMAIN must be set in .env - the name Caddy holds a certificate for}
+
+    volumes:
+      # Read-only: the proxy's rules are not something the proxy should be able to
+      # rewrite.
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Certificates, the ACME account key and OCSP staples. This volume is why a
+      # restart does not re-issue a certificate - Let's Encrypt rate-limits issuance
+      # per name, so losing it is how you lock yourself out of your own domain for a
+      # week.
+      - caddy_data:/data
+      - caddy_config:/config
+
+    # Start order only. If the backend is unhealthy at boot, there is no point
+    # putting a proxy in front of it, and `docker compose up` failing here is what
+    # tells deploy.sh to roll back. It does not affect runtime: if the backend dies
+    # later, Caddy stays up and answers 502, which is the right answer to give a
+    # browser.
+    depends_on:
+      backend:
+        condition: service_healthy
+
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+    networks: [internal]
+
+networks:
+  # One internal bridge. Both containers are on it; only Caddy also has a published
+  # port, so `backend:8080` is resolvable from Caddy and from nowhere else.
+  internal:
+    driver: bridge
+
+volumes:
+  caddy_data:
+  caddy_config:

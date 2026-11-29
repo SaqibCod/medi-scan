@@ -9,6 +9,13 @@ skills-lock.json
 .env.*.local
 backend/src/main/resources/application-secret.properties
 
+# --- Deployment runtime state (phase 8) ---
+# Written by deploy/deploy.sh on the server: which image tag is running and which
+# one to roll back to. It belongs to a machine, not to the repository - and it is
+# ignored here because running deploy.sh from a checkout, which is how it gets
+# tested, leaves one behind.
+deploy/.deploy-state
+
 # --- Java ---
 backend/target/
 *.class

@@ -86,21 +86,29 @@ On PRs to `dev` and `main` (plus `workflow_dispatch`): backend `verify` and the 
   - logging `json-file` with `max-size: 10m`, `max-file: 3`
   - no published ports
 - **`caddy`:**
-  - the official image, pinned by version
-  - ports 80 and 443
-  - the `Caddyfile` mounted read-only
-  - volumes for `/data` and `/config` (certificates persist across restarts)
+  - the official image, pinned by version (`caddy:2.11.9`)
+  - ports 80 and 443, TCP. Not UDP 443: HTTP/3 would need another hole in the security group for a protocol this API does not need
+  - the `Caddyfile` mounted read-only — the proxy's rules are not something the proxy should be able to rewrite
+  - volumes for `/data` and `/config` (certificates persist across restarts; losing `/data` means re-issuing, and Let's Encrypt rate-limits issuance per name)
+  - **no `env_file`.** Caddy gets one variable, `DOMAIN`, through `environment:`. It has no business holding the database password or the model key, and a container that cannot read a secret cannot leak one
   - same log rotation
 - One internal network.
+- **`mem_limit`, not `deploy.resources.limits.memory`:** `deploy` is an optional part of the Compose spec and is ignored by implementations that do not orchestrate, which is what plain `docker compose up` is.
+- **`TAG` defaults to `main`** so a bare `docker compose ps`/`logs`/`config` works, while `deploy.sh` always passes an explicit commit tag — "whatever main points at now" is not something to roll back to.
+- **Verified with `docker compose config`** against a dummy env file: `backend.ports` resolves to `null`, Caddy's published ports are exactly `80->80/tcp` and `443->443/tcp`, and Caddy's resolved environment contains `DOMAIN` and nothing else.
 
 ### 3.4 `deploy/Caddyfile`
 
 - `{$DOMAIN}` with an automatic HTTPS certificate.
 - Forward `/api/*` and `/actuator/health` to `backend:8080`. **Return 404 for everything else.**
-- **Headers:** HSTS, `X-Content-Type-Options`, `Referrer-Policy`. Remove the `Server` header.
-- **Forwarding:** Caddy sets `X-Forwarded-For` and `X-Forwarded-Proto`. The backend trusts them only from Caddy (`server.forward-headers-strategy=framework`, plus Tomcat's internal-proxies regex matching the Docker network). Rate limits key on the real client IP. Verify this with a test request.
-- **Streaming:** SSE must not be buffered. Check that chat streams through Caddy with `flush_interval -1`, or whatever the current Caddy docs say.
-- **Request size:** a request body limit slightly above 10 MB.
+- **Headers:** HSTS, `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`. Remove the `Server` header. HSTS without `preload`, which is effectively irreversible and not a commitment a demo on a free subdomain should make.
+- **Forwarding:** **nothing to configure, and the two halves of the original plan were mutually exclusive.** `server.forward-headers-strategy=framework` uses Spring's `ForwardedHeaderFilter`; Tomcat's internal-proxies only applies under `native`, so setting both would have been dead config implying a protection it was not giving. It turns out neither is needed: Caddy's documented default is that "for these `X-Forwarded-*` headers … the proxy will ignore their values from incoming requests, to prevent spoofing", because no proxy is trusted unless `trusted_proxies` is set — and it is not set. So Caddy sends exactly one `X-Forwarded-For` value, the real connection IP, and `IpRateLimiter`'s existing comment is correct as written. The forged-header request in section 8 is what proves it.
+- **Streaming:** **no `flush_interval` at all.** Caddy already flushes immediately when the response is `Content-Type: text/event-stream`, which `ChatController` declares through `produces`. `flush_interval -1` would be worse than redundant: its documented behaviour is that it "does not cancel the request to the backend even if the client disconnects early", and cancelling a stream nobody is reading is what stops a closed tab burning model quota.
+- **Request size:** `request_body { max_size 11MB }`, matching `spring.servlet.multipart.max-request-size` so the proxy and the application agree. Caddy answers `413` on `Content-Length` before any handler runs.
+- **No `email` directive.** Optional for Let's Encrypt, and it is a syntax error when the variable is empty — `caddy validate` reports "wrong argument count or unexpected line ending after 'email'". Leaving it out also keeps a personal address out of a public repository.
+- **`admin off`.** The admin API can reconfigure the server at runtime; nothing here uses it, and an interface nobody uses should not be listening.
+- **Access logs are redacted twice.** `X-Session-Token`, `Authorization` and `Cookie` are deleted, because a token must never reach a log (CLAUDE.md rule 14); and the client IP is `ip_mask 16 32` rather than logged whole, because the application deliberately logs no IP and an access log is not a reason to start keeping identifiable data about visitors.
+- **Validated, not assumed.** `caddy validate` against `caddy:2.11.9` reports `Valid configuration`, and the file is `caddy fmt` clean.
 
 ### 3.5 `deploy/setup-server.sh` (run once by me, over SSH)
 
@@ -115,7 +123,16 @@ It never asks for or writes secrets. It tells me to create `.env` by hand from `
 
 ### 3.6 `deploy/deploy.sh <tag>`
 
-Pulls the given image tag, runs `docker compose up -d`, waits for the backend health check, prints the result, and prunes old images. Keep the previous tag in a file so `deploy.sh --rollback` works.
+Pulls the given image tag, runs `docker compose up -d`, waits for the backend health check, prints the result, and prunes old images. Keeps the previous tag in `.deploy-state` so `deploy.sh --rollback` works.
+
+Four properties make a failed deployment safe, and they are the reason the order of operations is what it is:
+
+1. **Pull before switching.** A typo'd tag, an expired registry login or a network failure stops there, with the old version still serving. Verified: a rollback to a tag that does not exist in the registry exits 1 at the pull, and `docker compose ps` shows nothing was started.
+2. **Record the new tag as current only after it is healthy *and* the smoke test passed,** so the state file always names a version that actually worked.
+3. **Roll back on any failure** — the start, the health wait, or the smoke test — and wait for the previous tag to be healthy before reporting. If there is no previous tag (a first deployment), say so and leave the stack up to be read rather than pretending to recover.
+4. **Prune untagged images only.** Never `-a`: the previous tag is the rollback target and must survive the prune that follows its own replacement.
+
+It also reads exactly two public values out of `.env` by name (`DOMAIN`, `ALLOWED_ORIGIN`) so the smoke test knows what to call, and never prints the file. `--status`, `--no-smoke` and `--timeout` exist; `--no-smoke` is for the first deployment, before a certificate has been issued.
 
 ### 3.7 `deploy/smoke-test.sh <api-url> <site-url>`
 
@@ -131,7 +148,9 @@ Runs against production and prints pass or fail for each check:
 
 ### 3.8 `.env.production.example`
 
-Every production variable, with a one-line comment each. **No values**, except harmless defaults. Each variable is marked `SECRET` or `public`. Include the Neon pool settings (section 4).
+Every production variable, with a one-line comment each. **No values at all** — not even harmless defaults, so there is nothing to mistake for a setting that has been made. Each variable is marked `SECRET` or `public`.
+
+**The Neon pool settings are deliberately not in it.** They are properties of the `prod` profile, with the reasoning written beside the values, because they exist to let the database fall asleep rather than to be tuned per deployment — and because `keepalive-time` is the kind of setting that must not be guessable from an env file (section 4). The example file's last section names them and points at `application.yml`.
 
 ### 3.9 Backend production config (small code and config changes)
 

@@ -1,0 +1,113 @@
+# Medi-Scan production proxy.
+#
+# Caddy is the only thing on this box with a published port. The backend container
+# publishes nothing and is reachable only as `backend:8080` on the internal compose
+# network, so this file is the entire public surface of the API (docs/plan.md 11, P3).
+#
+# Deployed to /opt/medi-scan/Caddyfile and mounted read-only. Reload after an edit
+# with: docker compose -f docker-compose.prod.yml exec caddy caddy reload --config /etc/caddy/Caddyfile
+{
+	# No `email` directive on purpose. It is optional for Let's Encrypt, Caddy renews
+	# on its own, and a failed renewal breaks the site whether or not anyone was
+	# emailed about it - so the only thing it would add here is a personal address in
+	# a public repository. (It is also a syntax error when the variable is empty,
+	# which is how this was found: `caddy validate` with ACME_EMAIL unset reports
+	# "wrong argument count or unexpected line ending after 'email'".)
+
+	# The admin API can reconfigure the server at runtime. It binds to localhost:2019
+	# inside the container, so it is not reachable from outside - but nothing here uses
+	# it either (a reload reads the file), and an interface nobody uses should not be
+	# listening.
+	admin off
+}
+
+{$DOMAIN} {
+	# Automatic HTTPS. Caddy gets and renews a Let's Encrypt certificate for this name
+	# and redirects plain HTTP to it. The certificate and the account key live in the
+	# `caddy_data` volume, so a container restart does not re-issue anything - which
+	# matters, because Let's Encrypt rate-limits issuance per name.
+
+	header {
+		# A year. No `preload`: that submits the name to a browser-baked list and is
+		# effectively irreversible, which is not a commitment a demo on a free
+		# subdomain should be making.
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+
+		X-Content-Type-Options "nosniff"
+
+		# This is an API: no page here links anywhere, and a referrer would only ever
+		# leak a report id out to a third party.
+		Referrer-Policy "no-referrer"
+
+		# Nothing is served from here but JSON and SSE, and both carry their own type.
+		X-Frame-Options "DENY"
+
+		# Don't advertise the server software.
+		-Server
+	}
+
+	# A little over the 10 MB upload limit, matching spring.servlet.multipart
+	# max-request-size (11MB) so the proxy and the application agree. Caddy rejects an
+	# oversized body with 413 before any handler runs, so a 2 GB upload never reaches
+	# the backend and never touches its temp directory.
+	request_body {
+		max_size 11MB
+	}
+
+	# --- what is public ----------------------------------------------------------
+	#
+	# Two paths, and 404 for everything else. `handle` blocks are mutually exclusive,
+	# so the first match wins and the bare `handle` at the end is the fallback.
+
+	# The API (api-contract.md). Everything the client uses lives under here.
+	handle /api/* {
+		# No `flush_interval`. Chat streams Server-Sent Events, and Caddy already
+		# flushes immediately when the response is `Content-Type: text/event-stream`,
+		# which ChatController declares via `produces`. Setting `flush_interval -1`
+		# would be worse than redundant: its documented behaviour is that it "does not
+		# cancel the request to the backend even if the client disconnects early", and
+		# cancelling a stream nobody is reading is exactly what stops a closed browser
+		# tab burning model quota (backend/CLAUDE.md, chat rules).
+		reverse_proxy backend:8080
+	}
+
+	# The health endpoint, as an exact path. Caddy path matching has no implicit
+	# wildcard, so this matches `/actuator/health` and nothing beneath it -
+	# `/actuator/health/liveness` falls through to the 404 below. That is deliberate:
+	# liveness is the container's own healthcheck, reachable inside the compose
+	# network, and not part of the API (api-contract.md 7).
+	handle /actuator/health {
+		reverse_proxy backend:8080
+	}
+
+	# Everything else, including every other actuator path and the root. 404 with no
+	# body: a 404 at the proxy says less than a 401 from the application would.
+	handle {
+		respond 404
+	}
+
+	# --- logging -----------------------------------------------------------------
+	#
+	# Two redactions, both of which matter more here than the log line does.
+	#
+	# Request headers carry `X-Session-Token` and `Authorization`, and a token must
+	# never reach a log (CLAUDE.md rule 14). The console encoder does not write
+	# headers, and these filters mean it still would not if the encoder were ever
+	# changed to one that does.
+	#
+	# The client IP is masked rather than logged whole. The application deliberately
+	# logs no IP at all, and an access log is not a good reason to start keeping
+	# identifiable data about visitors; /16 is enough to tell "one host hammering it"
+	# from ordinary traffic, which is the only question these logs get asked.
+	log {
+		output stdout
+		format filter {
+			wrap console
+			request>remote_ip ip_mask 16 32
+			request>client_ip ip_mask 16 32
+			request>headers>Authorization delete
+			request>headers>X-Session-Token delete
+			request>headers>Cookie delete
+		}
+	}
+}
