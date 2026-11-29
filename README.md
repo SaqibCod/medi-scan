@@ -60,7 +60,8 @@ pages. Uploading a report does not work yet.
 **You need:** Docker, a JDK (21 or newer), and Node 24+.
 
 ```bash
-cp .env.example .env          # defaults already match the compose file below
+cp .env.example .env                        # backend; defaults match the compose file below
+cp client/.env.example client/.env.local    # frontend; defaults point at localhost:8080
 ```
 
 **1. Database** — Postgres 16 with pgvector:

@@ -532,6 +532,8 @@ NEXT_PUBLIC_REPO_URL=              # optional; the footer's GitHub link is hidde
 
 **Google setup (free):** create an OAuth "Web application" client in Google Cloud console. Add `http://localhost:3000` and the Vercel URL as authorized JavaScript origins. No client secret is needed for the ID token flow.
 
+**Three files, one list.** The block above is the whole set of names; each one lives in exactly one place. The backend's are in `.env.example` (local) and `.env.production.example` (the server). The `NEXT_PUBLIC_*` ones are in `client/.env.example` (local) and in the Vercel project (production) — kept apart from the backend's because every one of them is compiled into the browser bundle, so nothing there can be secret.
+
 ### Production values
 
 The names above are the whole list; production differs only in values. `.env.production.example` is the file to copy onto the server, with one comment per variable and **no values** — the server's `/opt/medi-scan/.env` is written by hand, `chmod 600`, and is never in git, never in the image, and never printed by a script.
