@@ -130,12 +130,12 @@ Every production variable, with a one-line comment each. **No values**, except h
 
 ### 3.9 Backend production config (small code and config changes)
 
-- **Health groups:**
-  - a **liveness** endpoint that does not touch the database, for the Docker healthcheck
-  - the public `/actuator/health` keeps its contract meaning: `503` if the database is down
-  - check in Context7 how Spring Boot 4 exposes health groups (`liveness`, `readiness`)
-- **Retention schedule** in `prod`: hourly instead of every 15 minutes, by property, so the database isn't woken 96 times a day (section 4).
-- **The `prod` profile** fails fast if any required variable is missing, naming the variable, never its value.
+- **Health groups.** Checked in Boot 4.1.1, and they need less than this assumed and more somewhere else:
+  - The groups **already exist**. `management.endpoint.health.probes.enabled` defaults to `true` (confirmed in `spring-boot-health-4.1.1.jar`'s own configuration metadata), so `/actuator/health/liveness` is already served and holds `livenessState` alone — it does not touch the database. `prod` sets the property explicitly anyway, so a changed default cannot take the container's healthcheck with it.
+  - **The real work was elsewhere.** `SecurityConfig` permitted `/actuator/health` as an *exact* path, so the liveness path answered 401 and a healthcheck on it would have failed every time. It is now permitted, and `docs/api-contract.md` 7 records it as internal and not proxied.
+  - The public `/actuator/health` keeps its contract meaning: `503` if the database is down. Asserted, along with liveness excluding `db`, in `HealthEndpointTest`.
+- **Retention schedule** in `prod`: hourly instead of every 15 minutes, by property, so the database isn't woken 96 times a day (section 4). `docs/dataflow.md` 9.2 says so too.
+- **The `prod` profile** fails fast if any required variable is missing, naming the variable, never its value — `ProdStartupGuard`, which collects every problem and reports them together rather than one restart at a time.
 - **No change** to behaviour, the API, or the contract.
 
 ### 3.10 Frontend production config
@@ -178,14 +178,14 @@ Step by step, with exact commands and where to click, in this order:
 
 Neon free: 100 compute-hours a month, scale-to-zero after 5 minutes idle. Anything that touches the database every few minutes keeps it awake all month.
 
-- **HikariCP:**
-  - `minimumIdle: 0`
-  - `idleTimeout` under 5 minutes (for example 2 minutes)
-  - `maxLifetime` under Neon's limits
-  - `maximumPoolSize: 5`
-  - no keepalive query
-  - a connection timeout long enough for a cold start (for example 15 s)
-  - check the property names for this Boot version in Context7
+- **HikariCP** (property names and defaults checked against HikariCP 7.0.2, the version Boot 4.1.1 brings in — **three of its defaults are the opposite of what this needs**):
+  - `minimum-idle: 0`. The default is *`maximumPoolSize`*, which makes a fixed-size pool that never retires anything — and it also silently disables the next setting, because HikariCP applies `idleTimeout` "only when minimumIdle is less than maximumPoolSize".
+  - `idle-timeout: 120000`, under Neon's 5-minute window. Default 600000.
+  - `max-lifetime: 900000`, under Neon's limits.
+  - `maximum-pool-size: 5`. Default 10.
+  - **`keepalive-time: 0`, which is not a no-op.** "No keepalive query" was written here as though it were the default; it is not. HikariCP's default is **120000** — every idle connection is pinged with `isValid()` every two minutes, which resets Neon's idle clock forever and means the compute never suspends. This was caught by `ProdProfileTest` failing on its first run, and it is the single setting on this list that would have quietly cost the whole free plan.
+  - `connection-timeout: 15000`, long enough for a cold start.
+  - **Tested by binding, not by reading.** `spring.datasource.hikari.*` ignores keys it does not recognise, so a misspelled property name leaves the default in place and no amount of reading the YAML would notice. `ProdProfileTest` binds the file's own values onto a real `HikariDataSource` and asserts the result.
 - **Docker healthcheck:** uses liveness, which doesn't touch the database (3.9).
 - **Scheduled jobs:**
   - retention runs hourly in `prod`

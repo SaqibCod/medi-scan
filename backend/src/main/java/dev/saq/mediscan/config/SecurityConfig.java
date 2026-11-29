@@ -84,6 +84,19 @@ public class SecurityConfig {
 						.requestMatchers("/api/auth/**").permitAll()
 						.requestMatchers("/actuator/health").permitAll()
 
+						// The liveness group, for the container's own healthcheck. It holds
+						// livenessState only, so it answers without touching the database -
+						// which is the point: the healthcheck runs every 30 seconds forever,
+						// and Neon's compute suspends after five idle minutes (docs/plan.md
+						// 11, P4). /actuator/health keeps reporting the database, as contract
+						// section 7 says it does.
+						//
+						// Permitted, but not public: it is reachable only from inside the
+						// Docker network, because deploy/Caddyfile forwards /actuator/health
+						// as an exact path and answers 404 to everything else. A credential
+						// here would mean putting one in the Dockerfile.
+						.requestMatchers("/actuator/health/liveness").permitAll()
+
 						// Admin needs the role in the chain as well as @PreAuthorize on the
 						// controller, so a new admin endpoint is protected even if someone
 						// forgets the annotation. Phase 6b adds the endpoints.

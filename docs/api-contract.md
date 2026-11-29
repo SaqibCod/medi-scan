@@ -2,7 +2,7 @@
 
 This document defines the HTTP API between the Next.js client and the Spring Boot backend. It matches the v3 project plan and the data flow design. If the code and this document disagree, fix one of them before merging.
 
-**Version:** 2.7 (admin: the chat and OCR counters become readable)
+**Version:** 2.8 (deploy: the internal liveness path is written down; nothing public changed)
 
 ---
 
@@ -867,6 +867,8 @@ Returns `503` with `{ "status": "DOWN" }` if the database is unreachable. Detail
 
 The client calls this on page load to wake the backend and to show a "starting up" message if it's slow.
 
+**`GET /actuator/health/liveness` is internal, and not part of this API.** It is the container's own healthcheck: it reports whether the application is running and reports nothing about the database, so that a check running every 30 seconds cannot keep a scale-to-zero database awake (`docs/plan.md` 11, P4). The security chain permits it without a credential, because the check runs inside the container and a credential there would have to live in the image — but the production proxy forwards `/actuator/health` as an exact path and answers `404` to everything else, including this one. Clients must not call it, and nothing about the response above changes: `/actuator/health` remains the endpoint that knows whether the database is reachable.
+
 ---
 
 ## 8. Error codes
@@ -1168,6 +1170,11 @@ export interface ProblemDetail {
 ---
 
 ## 11. Changelog
+
+**2.8 (deploy)**
+- **No shape changes.** No endpoint, field, enum, error code or SSE event changed, and `GET /actuator/health` (7) behaves exactly as it did: `UP`, `503 DOWN` when the database is unreachable, details hidden.
+- **`GET /actuator/health/liveness` is documented as internal (7).** It already existed — Spring Boot enables the liveness and readiness groups by default — but nothing said so, and the security chain did not permit it. It now does, because the container's healthcheck calls it every 30 seconds and that check must not touch the database: production's compute suspends after five idle minutes, and a database-backed healthcheck would keep it awake permanently. It is not part of this API, clients must not call it, and the production proxy answers `404` to it.
+- **Still only `health` is exposed.** `management.endpoints.web.exposure.include` is unchanged, and `HealthEndpointTest` asserts that `/actuator/env`, `/actuator/beans` and `/actuator/metrics` are not served.
 
 **2.7 (admin)**
 - **New field `chat` on `GET /api/admin/stats` (6, 9.1):** `{ answers, cacheHits, declined, notInContext, numberStops }`, summed over the range.
