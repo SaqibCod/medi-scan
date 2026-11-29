@@ -860,8 +860,10 @@ Both groups are zero-filled like the rest of `days[]`: a day with no activity re
 **Response `200 OK`**
 
 ```json
-{ "status": "UP" }
+{ "status": "UP", "groups": ["liveness", "readiness"] }
 ```
+
+`status` is the field to read, and the only one a client should depend on. `groups` lists the health groups the server has configured and is present because Spring Boot enables the liveness and readiness probes by default; it names them, and says nothing about them. It has always been in the response — this document simply did not show it. Adding a field is a compatible change (9.2), and the client reads `status` alone.
 
 Returns `503` with `{ "status": "DOWN" }` if the database is unreachable. Details are hidden in production (`management.endpoint.health.show-details=never`). No other actuator endpoints are exposed publicly.
 
@@ -1176,6 +1178,7 @@ export interface ProblemDetail {
 - **`GET /actuator/health` now actually answers `503 DOWN` when the database is unreachable (7).** It was specified that way from the start and did not do it: `GuestAuthFilter` opened a transaction on every request that carried no bearer token, so with the database down the request failed in the filter and came back `401 AUTH_REQUIRED` — an authentication error on an endpoint that takes no credential, and not a status the client's "starting up" handling knows what to do with. The filter now resolves a session token only when one was sent. No documented behaviour changed; one undocumented behaviour stopped happening.
 - **`GET /actuator/health/liveness` is documented as internal (7).** It already existed — Spring Boot enables the liveness and readiness groups by default — but nothing said so, and the security chain did not permit it. It now does, because the container's healthcheck calls it every 30 seconds and that check must not touch the database: production's compute suspends after five idle minutes, and a database-backed healthcheck would keep it awake permanently. It is not part of this API, clients must not call it, and the production proxy answers `404` to it.
 - **Still only `health` is exposed.** `management.endpoints.web.exposure.include` is unchanged, and `HealthEndpointTest` asserts that `/actuator/env`, `/actuator/beans` and `/actuator/metrics` are not served.
+- **The documented `/actuator/health` body now shows the `groups` field it has always returned (7).** Nothing changed in the response; this document was incomplete. `status` remains the only field a client should read, and the client reads only that.
 
 **2.7 (admin)**
 - **New field `chat` on `GET /api/admin/stats` (6, 9.1):** `{ answers, cacheHits, declined, notInContext, numberStops }`, summed over the range.
