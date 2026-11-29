@@ -276,16 +276,18 @@ The README is what most people read. It contains:
 
 1. CI workflows pass on a test branch (they run on PRs to `dev`, so open a draft PR **only when I ask**, or show me a local `act` dry run if available).
 2. `docker compose -f deploy/docker-compose.prod.yml config` validates with a dummy `.env`.
-3. **A local production-like run:**
-   - the prod compose file with a local Caddy on `localhost` and a local Postgres standing in for Neon
-   - the backend healthcheck uses liveness
-   - chat streams through Caddy without buffering
-   - the 11 MB request limit works
-   - other actuator paths are blocked
-   - rate limits see the real client IP (send `X-Forwarded-For` from outside Caddy and show it's ignored)
-4. `smoke-test.sh` passes against that local stack.
-5. **The Hikari settings** let a local Postgres connection close when idle (show the pool going to 0).
-6. `shellcheck` on every script, if available.
+3. **A local production-like run.** Done, on the real `prod` profile, with a local Caddy on `localhost` (its own CA) and a Postgres container on the compose network standing in for Neon. **A local registry** was added so `deploy.sh` could pull rather than being given a `--no-pull` flag that would weaken the guarantee it exists to provide. Results:
+   - **Rollback after a failed health check** — a deployment whose container runs but whose healthcheck can never pass: compose reported `dependency failed to start: container medi-scan-backend-1 is unhealthy`, `deploy.sh` rolled back, and the previous tag came back healthy. The state file was left naming the old tag, because it is the one running.
+   - **Rollback after a failed smoke test** — a version that came up *healthy* but was not the application: the health gate passed, the smoke test failed, and the rollback ran. This is the case a health check alone cannot catch.
+   - **The rollback target survived.** All five pushed tags were still present after the prune, because it is `docker image prune -f` and never `-a`.
+   - **SSE is not buffered by Caddy.** Events emitted one second apart arrived one second apart through the proxy (timestamps 1s apart, `done` last), where buffering would have delivered them in one batch at the end. **And a client disconnect reaches the upstream:** aborting the client after ~3 s logged `CLIENT_DISCONNECTED after 2 events` — the property `flush_interval -1` would have suppressed.
+   - **The 11 MB limit works, at the proxy.** A 12 MB body got `413`; a 10 MB body and a small body both reached the application (both `429`, the rate limit being already spent). The contrast is the evidence: the big one never reached the app.
+   - **Other actuator paths are blocked.** `/actuator`, `/env`, `/beans`, `/metrics`, `/health/liveness`, `/health/readiness` and `/` all return `404` at Caddy.
+   - **A forged `X-Forwarded-For` is ignored.** Six `POST /api/sessions` through Caddy, each claiming a different client IP, against a limit of three an hour: `201, 201, 201, 429, 429, 429`. If the header had been trusted, every request would have had its own bucket and all six would have been `201`.
+   - **The backend is not reachable directly.** `http://localhost:8080` from the host fails to connect (curl exit 7); only Caddy publishes ports.
+4. `smoke-test.sh` against that local stack: **8 passed, 1 failed** — the failure being the site's CSP, which cannot pass with no frontend deployed. Pointed at a real local production build of the frontend, that check passes too.
+5. **The Hikari settings let the pool empty.** Against the local Postgres, `pg_stat_activity` went from 2 connections to **0 after ~109 s** of idle (idle-timeout 120 s, housekeeper every 30 s) and **stayed at 0 across a further 120 s** while the container remained `healthy` and four healthchecks exited 0. That is the mechanism working: the healthcheck generates no database activity. **It is not a measurement of Neon** — scale-to-zero timing, suspension and billing are Neon's behaviour and are only observable in Part B against the real thing.
+6. `shellcheck` on every script: clean, no findings.
 
 ---
 

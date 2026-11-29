@@ -38,9 +38,12 @@ failure() {
 skipped() { printf '  SKIP  %s\n' "$*"; }
 heading() { printf '\n%s\n' "$*"; }
 
-# Status code only, body discarded.
+# Status code only, body discarded. No `|| echo 000` fallback: curl's -w always
+# prints a code, and it prints `000` itself when the connection never happened. The
+# fallback used to append a second one, so a refused connection came out as "000000"
+# - which quietly broke the one check whose expected value is 000.
 status_of() {
-	curl "${CURL_OPTS[@]}" -o /dev/null -w '%{http_code}' "$@" 2>/dev/null || echo "000"
+	curl "${CURL_OPTS[@]}" -o /dev/null -w '%{http_code}' "$@" 2>/dev/null
 }
 
 body_of() {
@@ -176,7 +179,11 @@ check_chat() {
 	# A POST that streams, so this is `curl` reading until the server closes - not
 	# EventSource. The `done` event is the one that proves the stream completed
 	# rather than merely opened.
-	events=$(curl --silent --show-error --max-time 60 \
+	#
+	# CURL_OPTS is included so --insecure reaches this call too: without it, a local
+	# production-like run behind Caddy's own CA fails here and nowhere else, which
+	# looks like a chat bug rather than a certificate one.
+	events=$(curl "${CURL_OPTS[@]}" --max-time 60 \
 		-X POST "${API_URL}/api/reports/${report_id}/chat" \
 		-H 'Content-Type: application/json' \
 		-H "X-Session-Token: ${token}" \
@@ -211,12 +218,19 @@ check_cors() {
 		failure "a preflight from ${SITE_URL} was not allowed (got: ${allowed:-no header})"
 	fi
 
-	denied=$(headers_of -X OPTIONS "${API_URL}/api/samples" \
+	local denied_headers
+	denied_headers=$(headers_of -X OPTIONS "${API_URL}/api/samples" \
 		-H 'Origin: https://evil.example.com' \
-		-H 'Access-Control-Request-Method: GET' |
+		-H 'Access-Control-Request-Method: GET')
+	denied=$(printf '%s' "${denied_headers}" |
 		grep -i '^access-control-allow-origin:' | tr -d '\r')
 
-	if [ -z "${denied}" ]; then
+	# Same trap as the header checks: "no allow-origin header" is what a correct
+	# refusal looks like *and* what a dead server looks like. Require a response
+	# first, so this cannot pass by the API being unreachable.
+	if [ -z "${denied_headers}" ]; then
+		failure "the API returned no response to the cross-origin preflight, so the refusal cannot be judged"
+	elif [ -z "${denied}" ]; then
 		pass "a preflight from another origin is refused"
 	else
 		failure "another origin was allowed by CORS (got: ${denied})"
@@ -229,6 +243,15 @@ check_security_headers() {
 	local api_headers site_headers
 
 	api_headers=$(headers_of "${API_URL}/actuator/health")
+
+	# Every check below this point asserts that a header is *absent*, and "absent"
+	# is indistinguishable from "nothing answered at all" unless we look first. A
+	# refused connection or an untrusted certificate would otherwise score a pass on
+	# the checks that matter most, which is the opposite of what a smoke test is for.
+	if [ -z "${api_headers}" ]; then
+		failure "the API returned no response at all, so its headers cannot be judged"
+		return
+	fi
 
 	if printf '%s' "${api_headers}" | grep -qi '^strict-transport-security:'; then
 		pass "the API sends HSTS"
@@ -258,19 +281,23 @@ check_security_headers() {
 # --- 7. the backend port is not published -----------------------------------
 
 check_backend_port_closed() {
-	local host code
+	local host
 	host=$(printf '%s' "${API_URL}" | sed -E 's#^https?://##; s#/.*$##; s#:.*$##')
 
 	# 8080 must not answer from outside. Caddy reaches the backend over the compose
 	# network; publishing 8080 would put the API on the internet with no TLS and
 	# none of the proxy's path rules (P3).
-	code=$(curl --silent --show-error --max-time 5 -o /dev/null \
-		-w '%{http_code}' "http://${host}:8080/actuator/health" 2>/dev/null || echo "000")
-
-	if [ "${code}" = "000" ]; then
-		pass "port 8080 is not reachable from outside"
-	else
+	#
+	# Decided on curl's exit status, not on the status code. Any answer at all means
+	# the port is open - a 404 from a stray service is just as much an exposure as a
+	# 200 - and "could not connect" is the only result that passes. Comparing status
+	# strings is what made this check report a false failure the first time it ran.
+	if curl --silent --max-time 5 -o /dev/null "http://${host}:8080/actuator/health" 2>/dev/null; then
+		code=$(curl --silent --max-time 5 -o /dev/null -w '%{http_code}' \
+			"http://${host}:8080/actuator/health" 2>/dev/null)
 		failure "port 8080 answered with ${code} - the backend is exposed"
+	else
+		pass "port 8080 is not reachable from outside"
 	fi
 }
 
