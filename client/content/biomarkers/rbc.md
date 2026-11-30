@@ -10,8 +10,8 @@ related: [hemoglobin, hematocrit, mcv, mch, mchc, rdw]
 sources:
   - title: "Red Blood Cell (RBC) Count — MedlinePlus Medical Test"
     url: https://medlineplus.gov/lab-tests/red-blood-cell-rbc-count/
-reviewedOn: null
-reviewer: null
+reviewedOn: 2026-11-30
+reviewer: Saqib
 ---
 
 ## What it measures

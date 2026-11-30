@@ -57,12 +57,26 @@ class BiomarkerPageLoaderTest {
 		}
 
 		@Test
-		@DisplayName("no page is marked reviewed yet")
-		void nothingIsReviewedYet() {
-			// Phase 5 does not review content and must not mark any page reviewed. If this
-			// ever fails, someone edited a page's frontmatter rather than reviewing it.
-			assertThat(loader.loadAll()).allSatisfy(page ->
-					assertThat(page.isReviewed()).isFalse());
+		@DisplayName("every page is reviewed, with a date this loader can parse")
+		void everyPageIsReviewed() {
+			// This asserted the opposite until 2026-11-30 - that no page was reviewed - which
+			// was correct for as long as none had been: Phase 5 wrote the content and had no
+			// business attesting to it, so a date appearing would have meant someone edited
+			// frontmatter instead of reading sources.
+			//
+			// All 21 have now been reviewed by a person, so the assertion is inverted. It
+			// matters more in this direction: `rag.require-reviewed` is true in prod, and an
+			// unreviewed page is not indexed at all - so a page that loses its date goes
+			// silently missing from every answer rather than failing loudly.
+			//
+			// isReviewed() is reviewedOn != null, and reviewedOn only parses as a LocalDate,
+			// so this also covers the date being well formed.
+			assertThat(loader.loadAll())
+					.isNotEmpty()
+					.allSatisfy(page -> assertThat(page.isReviewed())
+							.as("%s is not marked reviewed, so prod chat cannot retrieve it",
+									page.slug())
+							.isTrue());
 		}
 
 		@Test

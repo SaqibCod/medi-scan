@@ -12,8 +12,8 @@ sources:
     url: https://medlineplus.gov/lab-tests/thyroid-antibody-tests/
   - title: "Underactive thyroid (hypothyroidism) — NHS"
     url: https://www.nhs.uk/conditions/underactive-thyroid-hypothyroidism/
-reviewedOn: null
-reviewer: null
+reviewedOn: 2026-11-30
+reviewer: Saqib
 ---
 
 ## What it measures

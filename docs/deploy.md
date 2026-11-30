@@ -21,7 +21,7 @@ Running cost $0 while the credits last.
 
 | | Blocker | State |
 |---|---|---|
-| 1 | **Biomarker pages reviewed** | **Open — 0 of 21.** Production chat serves only reviewed pages, so until this is done the RAG index is empty *by design* and every general question answers "not in your report". Deploy if you like, but do not call chat shipped. |
+| 1 | **Biomarker pages reviewed** | **Cleared — 21 of 21**, by Saqib on 2026-11-30. Production chat serves only reviewed pages, so the index will now have content. Note what has *not* happened: nothing is embedded yet. The first start with `rag.require-reviewed` on indexes all 21 and spends embedding calls against the daily cap, so expect that on the first deployment. |
 | 2 | Privacy page placeholders | Clear. Re-confirm the "last updated" date is still honest and the contact address is one you read. |
 | 3 | Evaluation baselines | Clear — extraction, the OCR gate and chat all met their limits. |
 | 4 | README | Done in Part A. The live link and the screenshots are placeholders for you to fill once this runbook has been followed. |

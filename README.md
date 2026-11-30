@@ -314,9 +314,11 @@ Measured or decided, not guessed.
   assume English reports.
 - **Free tiers sleep.** The database suspends when idle and the first request after
   a quiet spell is slow, which is what the "waking up" banner is for.
-- **The biomarker pages are not reviewed yet.** 0 of 21 have been read against
-  their sources, and production chat serves only reviewed pages — so chat stays off
-  until that is done.
+- **The biomarker pages are reviewed, by one person, against two sources each.** All
+  21 were read on 2026-11-30. That is one reader's judgement against MedlinePlus and
+  NHS pages, not clinical review by a practitioner, and the pages state no numeric
+  reference range at all — they point at the one printed on your own report, because
+  ranges differ between labs.
 - **Everything measured is synthetic.** 31 invented reports are not a claim about
   real lab paperwork.
 

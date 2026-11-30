@@ -10,8 +10,8 @@ related: [mcv, mch, mchc, hemoglobin, rbc]
 sources:
   - title: "RDW (Red Cell Distribution Width) — MedlinePlus Medical Test"
     url: https://medlineplus.gov/lab-tests/rdw-red-cell-distribution-width/
-reviewedOn: null
-reviewer: null
+reviewedOn: 2026-11-30
+reviewer: Saqib
 ---
 
 ## What it measures

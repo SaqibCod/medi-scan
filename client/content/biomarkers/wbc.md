@@ -10,8 +10,8 @@ related: [neutrophils, lymphocytes, monocytes, platelets]
 sources:
   - title: "White Blood Count (WBC) — MedlinePlus Medical Test"
     url: https://medlineplus.gov/lab-tests/white-blood-count-wbc/
-reviewedOn: null
-reviewer: null
+reviewedOn: 2026-11-30
+reviewer: Saqib
 ---
 
 ## What it measures

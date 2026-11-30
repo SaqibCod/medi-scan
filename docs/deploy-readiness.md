@@ -38,7 +38,7 @@ They do not block Part A.
 
 | | Blocker | Status today |
 |---|---|---|
-| 1 | Biomarker pages reviewed, so production chat has an index | **Open — 0 of 21.** Counted, not assumed. Section 1. |
+| 1 | Biomarker pages reviewed, so production chat has an index | **Cleared — 21 of 21**, reviewed by Saqib on 2026-11-30. Section 1. |
 | 2 | Privacy page has no placeholders | **Clear.** Confirm at deploy time that the date is still honest and the contact address is read. Section 2. |
 | 3 | Evaluation baselines meet their approved limits | **Clear** — extraction, the OCR gate and chat all met theirs. Section 4. |
 | 4 | README written | **Open — the README is stale, not missing.** It still describes Phase 1 and tells readers that uploading a report does not work yet. Rewritten in Part A. |
@@ -50,16 +50,30 @@ keeps none of its benefit.
 
 ---
 
-## 1. Biomarker pages, and production chat — BLOCKER
+## 1. Biomarker pages, and production chat — CLEARED 2026-11-30
 
-All **21** pages in `client/content/biomarkers/` have `reviewedOn: null` (verified by count,
-not assumed).
+All **21** pages in `client/content/biomarkers/` now carry `reviewedOn: 2026-11-30` and
+`reviewer: Saqib` (verified by count, not assumed).
 
 | | |
 |---|---|
 | Pages | 21 |
-| Reviewed | **0** |
+| Reviewed | **21** |
+| Reviewed on / by | 2026-11-30, Saqib |
 | What "reviewed" means | a person has read the page against its listed sources and set `reviewedOn` |
+
+**Three tests asserted the unreviewed state and were rewritten with it, not around it.**
+`biomarker-content.test.ts` now checks the *shape* of a recorded review (a parseable
+`YYYY-MM-DD`, and a reviewer named whenever a date is present) and separately that every page
+is reviewed, so an unreviewed page added later fails loudly instead of going silently missing
+from the index. `BiomarkerPageLoaderTest` asserts the same from the backend. And
+`ContentIndexerTest` no longer proves the `require-reviewed` gate by the real content being
+unreviewed — it proves it against a fixture holding one reviewed and one unreviewed page, so
+the gate keeps being testable now that the real answer has changed.
+
+**What has not happened:** nothing has been embedded. The pages become eligible for indexing
+the first time a server starts with `rag.require-reviewed` on, and that run spends embedding
+calls against the daily cap. No index exists yet because nothing has been deployed.
 
 Production chat serves only reviewed pages (Phase 5 C5), so on a production profile the RAG
 index would be **empty** and every general question would answer "not in your report" — the
@@ -72,8 +86,8 @@ Phase 5 design, and shipping chat in that state would spend the safety and keep 
 benefit.
 
 Nothing in the app can mark a page reviewed; it is a person's judgement written into the
-frontmatter. **The owner reviews them.** Until then this blocks Part B — going live — and
-nothing in Part A.
+frontmatter, and it stayed `null` until the owner had read all 21 against their listed
+sources. That happened on 2026-11-30, which is what cleared this.
 
 ---
 

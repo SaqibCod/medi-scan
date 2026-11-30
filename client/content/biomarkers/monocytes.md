@@ -10,8 +10,8 @@ related: [wbc, neutrophils, lymphocytes]
 sources:
   - title: "Blood Differential — MedlinePlus Medical Test"
     url: https://medlineplus.gov/lab-tests/blood-differential/
-reviewedOn: null
-reviewer: null
+reviewedOn: 2026-11-30
+reviewer: Saqib
 ---
 
 ## What it measures

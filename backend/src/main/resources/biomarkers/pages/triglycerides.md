@@ -12,8 +12,8 @@ sources:
     url: https://medlineplus.gov/lab-tests/triglycerides-test/
   - title: "Cholesterol Levels — MedlinePlus Medical Test"
     url: https://medlineplus.gov/lab-tests/cholesterol-levels/
-reviewedOn: null
-reviewer: null
+reviewedOn: 2026-11-30
+reviewer: Saqib
 ---
 
 ## What it measures
