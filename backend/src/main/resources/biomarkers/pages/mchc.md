@@ -10,8 +10,8 @@ related: [mcv, mch, rdw, hemoglobin, hematocrit]
 sources:
   - title: "Red Blood Cell (RBC) Indices — MedlinePlus Medical Test"
     url: https://medlineplus.gov/lab-tests/red-blood-cell-rbc-indices/
-reviewedOn: null
-reviewer: null
+reviewedOn: 2026-11-30
+reviewer: Saqib
 ---
 
 ## What it measures

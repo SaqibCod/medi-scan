@@ -714,7 +714,7 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    CRON["@Scheduled every 15 min"] --> Q1[("DELETE expired guest sessions")]
+    CRON["@Scheduled every 15 min<br/>(hourly in prod)"] --> Q1[("DELETE expired guest sessions")]
     Q1 --> C1["Cascade: guest reports<br/>and all their data"]
     CRON --> Q2[("DELETE expired user reports")]
     Q2 --> C2["Cascade: report_text,<br/>biomarkers, summaries"]
@@ -728,6 +728,7 @@ flowchart LR
 - **Cascading deletes:** foreign keys use `ON DELETE CASCADE` from both `session` and `app_user`, so one delete removes everything below it.
 - **Read-time check:** every read also filters on `expires_at > now()`, so expired data is never served even if the cleanup job hasn't run yet.
 - **Revoked tokens:** kept for one day after revocation, so reuse can still be detected during that time.
+- **Hourly in production,** by `mediscan.retention.interval-ms` in the `prod` profile. Not a change of mind about how promptly expired data should go — the read-time check above is what guarantees it is never *served*, and the sweep only decides when the rows go. It is a cost rule: production's database suspends after five idle minutes, and each sweep wakes it for that whole window, so 96 sweeps a day would spend about 60 of the plan's 100 compute-hours a month on housekeeping where 24 spend about 15 (`docs/plan.md` 11, P4). The daily jobs are unaffected.
 
 ### 9.3 Rate limit and quota
 

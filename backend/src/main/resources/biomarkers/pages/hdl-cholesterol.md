@@ -12,8 +12,8 @@ sources:
     url: https://medlineplus.gov/lab-tests/cholesterol-levels/
   - title: "High cholesterol — NHS"
     url: https://www.nhs.uk/conditions/high-cholesterol/
-reviewedOn: null
-reviewer: null
+reviewedOn: 2026-11-30
+reviewer: Saqib
 ---
 
 ## What it measures

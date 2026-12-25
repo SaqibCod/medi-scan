@@ -418,3 +418,87 @@ mediscan:
     # keeps the default (true), so unreviewed medical text never reaches a live
     # answer (LLD C5).
     require-reviewed: ${RAG_REQUIRE_REVIEWED:false}
+
+---
+spring:
+  config:
+    activate:
+      on-profile: prod
+
+  datasource:
+    # Neon's free plan allows 100 compute-hours a month and suspends the compute
+    # after five idle minutes, and that suspension is the whole point: a database
+    # that never sleeps costs about 180 compute-hours a month at the smallest size
+    # and is then cut off (docs/plan.md 11, P4). Everything in this block exists so
+    # the application does not hold the database open.
+    #
+    # Neon suspends on query inactivity rather than on open connections, and
+    # terminates whatever is connected when it does. Both halves matter here: the
+    # pool must not keep connections it is not using, and it must cope with finding
+    # a dead one. Hikari revalidates any connection older than its 500 ms alive
+    # bypass window when it is handed out, so a connection killed by a suspend is
+    # discarded and replaced rather than handed to a caller - which is why there is
+    # no keepalive and no test query below.
+    # Three of the five settings below exist only because HikariCP's defaults are
+    # the opposite of what a sleeping database needs. Measured against HikariCP
+    # 7.0.2's own documented defaults, the stock pool would hold ten connections
+    # open forever and ping each one every two minutes - so Neon would never see
+    # five idle minutes, never suspend, and spend about 180 compute-hours a month
+    # against a plan that allows 100.
+    hikari:
+      # 0, so the pool empties completely when nothing is being served.
+      #
+      # This one also switches idle-timeout on. HikariCP's default for
+      # minimum-idle is *maximum-pool-size*, which makes it a fixed-size pool, and
+      # its documentation is explicit that idle-timeout "only applies when
+      # minimumIdle is defined to be less than maximumPoolSize". Left at the
+      # default, the next line would do nothing at all.
+      minimum-idle: 0
+      # Two minutes, comfortably inside Neon's five-minute window. The housekeeper
+      # runs every 30 seconds and allows up to another 30 of variation, so a
+      # connection is gone within about two and a half minutes of falling idle.
+      idle-timeout: 120000
+      # Retire a connection well before anything upstream decides to. Neon kills
+      # whatever is connected when it suspends, so this is belt-and-braces.
+      max-lifetime: 900000
+      # The box has 2 GB and two job workers; five is more than this ever needs, and
+      # it stays far below Neon's smallest max_connections.
+      maximum-pool-size: 5
+      # Long enough for a cold start: the first query after a suspend has to wait
+      # for the compute to come back.
+      connection-timeout: 15000
+      # 0 disables keepalive. This is not a tidy-up of a default that was already
+      # 0 - HikariCP's default is 120000, two minutes, and a keepalive "pings" each
+      # idle connection with isValid() or the test query. That is a query on a
+      # timer, which is precisely what stops a scale-to-zero database ever
+      # sleeping: every ping resets Neon's five-minute idle clock.
+      #
+      # ProdProfileTest asserts this value, because the symptom of losing it is not
+      # a failure anywhere - it is a bill, or a suspended project, four weeks later.
+      keepalive-time: 0
+
+management:
+  endpoint:
+    health:
+      # Explicit, though true is also the default in Boot 4.1: it is what gives us
+      # /actuator/health/liveness, and a default that moved would take the
+      # container's healthcheck with it.
+      #
+      # The liveness group holds livenessState and nothing else, so it answers
+      # without touching the database. That is what the Docker HEALTHCHECK calls,
+      # every 30 seconds, for as long as the container runs. Pointing a healthcheck
+      # at a database-backed endpoint is how a scale-to-zero database never scales
+      # to zero - 2,880 queries a day, and the free plan gone.
+      #
+      # /actuator/health itself is unchanged and still reports the database, which
+      # is what api-contract.md section 7 promises: 503 when it is unreachable.
+      probes:
+        enabled: true
+
+mediscan:
+  retention:
+    # Hourly, not the 15 minutes of dataflow 9.2. Each sweep wakes Neon for its
+    # five-minute minimum, so 24 wakes a day costs about 15 compute-hours a month
+    # against the plan's 100, where 96 wakes would cost 60 before a single visitor
+    # arrived. The daily sweep (04:00 UTC) is unaffected.
+    interval-ms: 3600000

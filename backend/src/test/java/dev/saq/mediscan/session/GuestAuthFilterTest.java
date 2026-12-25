@@ -2,6 +2,7 @@ package dev.saq.mediscan.session;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -17,6 +18,7 @@ import org.springframework.test.web.servlet.MvcResult;
 
 import dev.saq.mediscan.config.RequestIdFilter;
 import dev.saq.mediscan.support.PostgresTestBase;
+import dev.saq.mediscan.support.QueryCountingDataSourceHolder;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -40,6 +42,9 @@ class GuestAuthFilterTest extends PostgresTestBase {
 	@Autowired
 	ObjectMapper objectMapper;
 
+	@Autowired
+	QueryCountingDataSourceHolder countingDataSource;
+
 	@Test
 	@DisplayName("accepts a valid token and exposes the session as the owner")
 	void acceptsValidToken() throws Exception {
@@ -61,6 +66,36 @@ class GuestAuthFilterTest extends PostgresTestBase {
 	@DisplayName("rejects a missing token with 401 SESSION_INVALID")
 	void rejectsMissingToken() throws Exception {
 		assertSessionInvalid(mockMvc.perform(get(REPORT_ROUTE)).andReturn());
+	}
+
+	@Test
+	@DisplayName("a request with no session token touches the database not at all")
+	void noTokenMeansNoDatabaseAccess() throws Exception {
+		// Phase 8, and this is a cost rule rather than a performance preference.
+		//
+		// The filter used to call findActive() on every request that carried no bearer token,
+		// token or not. findActive() guards a null token and returns empty without querying -
+		// but it is @Transactional, so the proxy had already opened a transaction and taken a
+		// connection before that guard ran. Every anonymous request therefore cost a database
+		// round trip, including the container healthcheck's, 2,880 times a day.
+		//
+		// Production's database suspends itself after five idle minutes to stay inside a 100
+		// compute-hour plan, so that healthcheck alone would have kept it awake permanently -
+		// about 180 compute-hours a month (docs/plan.md 11, P4). Excluding `db` from the
+		// liveness health group does not help by itself: the query was in the filter chain,
+		// not in the endpoint.
+		countingDataSource.reset();
+
+		mockMvc.perform(get("/actuator/health/liveness")).andExpect(status().isOk());
+
+		// Connections, not statements. The short-circuit inside findActive() means no SQL ever
+		// ran, so a statement count was zero either way and reported this as free; what it
+		// cost was a connection, taken by the transaction the proxy opened before the method
+		// body got to decide it had nothing to do. HikariCP revalidates a connection as it
+		// hands it out, so that checkout is a round trip to the database.
+		assertThat(countingDataSource.connectionCount())
+				.as("the liveness healthcheck must not take a database connection")
+				.isZero();
 	}
 
 	@Test

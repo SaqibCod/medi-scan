@@ -33,4 +33,9 @@ public class QueryCountingDataSourceHolder {
 	public int count() {
 		return delegate.count();
 	}
+
+	/** Connections taken from the pool since the last {@link #reset()}. */
+	public int connectionCount() {
+		return delegate.connectionCount();
+	}
 }

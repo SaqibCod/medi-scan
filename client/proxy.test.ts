@@ -79,6 +79,23 @@ describe("the Content Security Policy", () => {
     expect(policyFor("production")).toContain("connect-src 'self' https://api.example.test");
   });
 
+  it("builds a working policy for a real deployed API origin", () => {
+    // The phase 8 case: the production API is an https origin behind Caddy, and the
+    // policy is the thing that decides whether the browser will even try the call.
+    // `upgrade-insecure-requests` is why that origin has to be https - an http one is
+    // rewritten by the browser and then fails against a backend not listening there.
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "https://api.medi-scan.duckdns.org");
+
+    const policy = policyFor("production");
+    const connectSrc = policy.split("; ").find((d) => d.startsWith("connect-src"));
+
+    expect(connectSrc).toBe(
+      "connect-src 'self' https://api.medi-scan.duckdns.org https://accounts.google.com/gsi/",
+    );
+    expect(connectSrc).not.toContain("ws:");
+    expect(policy).toContain("upgrade-insecure-requests");
+  });
+
   it("locks down the directives an injection would reach for", () => {
     const policy = policyFor("production");
 

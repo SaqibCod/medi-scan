@@ -134,18 +134,68 @@ class ContentIndexerTest extends PostgresTestBase {
 	}
 
 	@Test
-	@DisplayName("require-reviewed leaves every unreviewed page out of the index")
-	void requireReviewedSkipsEverythingUnreviewed() {
-		// No page has been reviewed yet, so with the gate on the index must stay empty.
-		// Unreviewed medical text reaching a live answer is the failure this prevents.
+	@DisplayName("require-reviewed indexes the bundled pages, now that a person has reviewed them")
+	void requireReviewedIndexesReviewedContent() {
+		// This asserted the opposite until 2026-11-30: with no page reviewed, the gate kept
+		// the index empty. All 21 bundled pages are now reviewed, so the same gate lets them
+		// all through - which is the state production needs, because an empty index means
+		// every general question answers "not in your report".
 		ContentIndexer strict = new ContentIndexer(new BiomarkerPageLoader(), new PageChunker(),
 				repository, gatewayStub(), reviewedOnlyProperties());
 
 		ContentIndexer.Result result = strict.index();
 
-		assertThat(result.skippedUnreviewed()).isEqualTo(result.scanned());
-		assertThat(result.embedded()).isZero();
-		assertThat(repository.chunkCount()).isZero();
+		assertThat(result.scanned()).isEqualTo(21);
+		assertThat(result.skippedUnreviewed()).isZero();
+		assertThat(result.embedded()).isEqualTo(result.scanned());
+		assertThat(repository.chunkCount()).isPositive();
+	}
+
+	@Test
+	@DisplayName("require-reviewed still excludes a page nobody has reviewed")
+	void requireReviewedSkipsAnUnreviewedPage() {
+		// The gate itself, tested against a fixture rather than against the real content.
+		//
+		// It used to be proved by the bundled pages all being unreviewed, which worked right
+		// up until they were reviewed - and a test that stops being able to fail is worse
+		// than one that never passed. Unreviewed medical text reaching a live answer is the
+		// failure this prevents, so it needs a page that is genuinely unreviewed, on purpose,
+		// for as long as the rule exists.
+		BiomarkerPageLoader fixture = new BiomarkerPageLoader() {
+			@Override
+			public List<BiomarkerPage> loadAll() {
+				return List.of(
+						parse("reviewed.md", page("reviewed", "2026-11-30")),
+						parse("unreviewed.md", page("unreviewed", "null")));
+			}
+		};
+
+		ContentIndexer strict = new ContentIndexer(fixture, new PageChunker(), repository,
+				gatewayStub(), reviewedOnlyProperties());
+
+		ContentIndexer.Result result = strict.index();
+
+		assertThat(result.scanned()).isEqualTo(2);
+		assertThat(result.skippedUnreviewed()).isOne();
+		assertThat(result.embedded()).isOne();
+		assertThat(repository.indexedSlugs()).containsExactly("reviewed");
+	}
+
+	/** One minimal page, reviewed or not, for the gate test above. */
+	private static String page(String slug, String reviewedOn) {
+		return """
+				---
+				slug: %s
+				title: %s
+				panel: Test
+				measures: Something measurable
+				reviewedOn: %s
+				---
+
+				## What it measures
+
+				Body text, enough to produce a chunk.
+				""".formatted(slug, slug, reviewedOn);
 	}
 
 	@Test

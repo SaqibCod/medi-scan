@@ -199,13 +199,27 @@ report, a confidently wrong flag is not.
 **Measured on the evaluation set** (Phase 4, OCR cases rendered from the same 31
 synthetic reports — method in `docs/evaluation.md`):
 
+Ten cases scored on 2026-11-06, the whole path on a photograph — render, OCR,
+masking, the real model, validation, flags:
+
 | | Result |
 |---|---|
-| Dangerous flag errors on OCR cases | _filled in from the Phase 4 run_ |
-| Values marked unclear by the confidence rule | _filled in from the Phase 4 run_ |
-| Value accuracy on matched rows | _filled in from the Phase 4 run_ |
-| Personal-data leaks on OCR cases | _filled in from the Phase 4 run_ |
-| Confidence threshold in use | _filled in from the Phase 4 run_ |
+| Cases scored | 10 of 10 |
+| Dangerous flag errors on OCR cases | **0** |
+| Values marked unclear by the confidence rule | 13% (9 of 69) |
+| Values recovered at all, and flags right on those | 94% (65 of 69), flags 91% |
+| Personal-data leaks on OCR cases | 2 `NAME`, the same two known misses as the text cases, plus the known `ADDRESS` gap |
+| Confidence threshold in use | 80 |
+
+Two of those figures are costs rather than wins, and are meant to be. OCR loses
+roughly one value in ten, which is a property of photographs; and the weakest
+case is `≥`/`≤` comparators, where 3 of 4 values came back marked unclear
+instead of matched. That is the confidence rule turning misread characters into
+"we are not sure" rather than into a confident wrong flag, which is the whole
+reason it exists. The threshold is 80 rather than 90, which leaves some residual
+risk in exchange for marking about a fifth as many good values unclear;
+`docs/evaluation.md` records that as accepted risk rather than as a clean
+result.
 
 OCR also gives masking a harder job: it can garble a name badly enough that the
 patterns that would have caught it no longer match, which is the case already
@@ -515,6 +529,51 @@ Every report has exactly one owner — a guest session or a user — enforced by
 database check constraint. Report ids are random UUIDs, every report query
 filters by the caller's owner id, and **someone else's report returns 404, not
 403**, so the API never confirms that an id exists.
+
+## How it is hosted, and what is exposed
+
+The frontend is on Vercel, the backend on one small ARM virtual machine, and the
+database is Neon's managed Postgres. The design and the reasons are in
+`docs/plan.md` section 11; the steps and the checks are in `docs/deploy.md`.
+What matters for this file is the surface.
+
+**Two ports are open, 80 and 443, and both belong to Caddy.** Caddy terminates
+TLS with a Let's Encrypt certificate, redirects plain HTTP, and sends HSTS. The
+application container publishes **no port at all** — it is reachable only on the
+internal Docker network — so there is no second way in to be forgotten about.
+SSH is key-only, with password and root login refused, and is limited to one
+address.
+
+**Caddy forwards two paths and refuses the rest.** `/api/*` and
+`/actuator/health`, which is the whole of the public API (`docs/api-contract.md`).
+Every other path, including every other actuator endpoint, is answered 404 at
+the proxy — and the application only exposes `health` in any case, with details
+hidden. The body limit is a little over the 10 MB upload limit, so an oversized
+request is refused before it reaches the application.
+
+**The application does not run as root.** The image creates an unprivileged user
+and the JVM runs as it. A pipeline that starts a child process on a file
+somebody uploaded should not be doing that with root's privileges.
+
+**Secrets live in one file on one machine.** `/opt/medi-scan/.env`, readable by
+its owner only. They are not in the image, which is why the image can be public;
+not in git; not in CI, which holds no secret beyond the token GitHub gives a
+workflow to push an image; and not printed by any script in `deploy/`. The
+production keys are generated for production — a development signing key or API
+key is never promoted.
+
+**Production values differ from development's deliberately:** exactly one
+allowed CORS origin, the strict nonce Content Security Policy with no
+`unsafe-eval`, admin granted only to the owner's Google `sub`, and the real rate
+limits and daily model cap. Logs rotate with a size cap, and hold what the rest
+of this file says they hold: ids, status changes, error codes, counts and
+timings.
+
+**What this is not.** One box, one region, no redundancy, no paging, and a
+database that goes to sleep when nobody is using it. It is a demo running at
+$0 and the first request after a quiet spell is slow. The security properties
+above are the ones that hold whatever the traffic; availability is not one of
+them.
 
 ## No medical advice
 

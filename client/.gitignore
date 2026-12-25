@@ -32,6 +32,12 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+# Taking that opt-in, for the example only. It is a list of names with no secret in
+# it - every variable here is NEXT_PUBLIC_* and therefore compiled into the browser
+# bundle anyway - and it is the one file that tells someone which variables exist.
+# `.env*` otherwise swallows it silently, which is how a committed example goes
+# missing without anyone noticing.
+!.env.example
 
 # vercel
 .vercel

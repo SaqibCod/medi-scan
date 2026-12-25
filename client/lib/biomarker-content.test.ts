@@ -179,12 +179,48 @@ describe("the body of every page", () => {
 });
 
 describe("review status", () => {
-  it("leaves every page unreviewed, because nothing in the app can mark one reviewed", () => {
-    // LLD 7.4: a person reviews these before Phase 8, and the deploy checklist blocks on it.
+  /**
+   * This used to assert that every page was *unreviewed*, which was the right test while
+   * none had been: nothing in the app can mark a page reviewed, so a date appearing without
+   * a person behind it would have meant something had gone wrong. All 21 were reviewed on
+   * 2026-11-30 and the assertion has been inverted into a shape check — it no longer says
+   * whether a review has happened, only that a recorded one is well formed.
+   *
+   * What it still catches: a date the backend cannot parse (it wants YYYY-MM-DD and refuses
+   * to start otherwise), and a date with no name against it. An attestation nobody signed
+   * is not an attestation, and `rag.require-reviewed` decides what production chat is
+   * allowed to retrieve on the strength of this field alone.
+   */
+  it("records a well-formed review, or none at all", () => {
     for (const page of pages) {
-      expect(page.reviewedOn, page.slug).toBeNull();
-      expect(page.reviewer, page.slug).toBeNull();
+      if (page.reviewedOn === null) {
+        expect(page.reviewer, `${page.slug} has a reviewer but no date`).toBeNull();
+        continue;
+      }
+
+      // YYYY-MM-DD, and a real calendar date: BiomarkerPageLoader parses this with
+      // LocalDate.parse and throws on anything else, so a typo here is a server that
+      // will not start rather than a page that quietly goes missing.
+      expect(page.reviewedOn, page.slug).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(
+        Number.isNaN(Date.parse(page.reviewedOn)),
+        `${page.slug}: ${page.reviewedOn} is not a real date`,
+      ).toBe(false);
+
+      expect(page.reviewer, `${page.slug} is dated but nobody is named`).toBeTruthy();
     }
+  });
+
+  it("has every page reviewed, so production chat has something to retrieve", () => {
+    // Separate from the shape check on purpose. A page with `reviewedOn: null` is not
+    // indexed at all when `rag.require-reviewed` is on, so an unreviewed page is invisible
+    // to chat in production — the safe failure, but still a failure. This test is the one
+    // to relax deliberately if a new page is ever added before it has been read.
+    const unreviewed = pages.filter((page) => page.reviewedOn === null).map((page) => page.slug);
+
+    expect(unreviewed, "unreviewed pages would be missing from the production index").toEqual(
+      [],
+    );
   });
 });
 

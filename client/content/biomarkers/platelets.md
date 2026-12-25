@@ -10,8 +10,8 @@ related: [wbc, rbc, hemoglobin]
 sources:
   - title: "Platelet Tests — MedlinePlus Medical Test"
     url: https://medlineplus.gov/lab-tests/platelet-tests/
-reviewedOn: null
-reviewer: null
+reviewedOn: 2026-11-30
+reviewer: Saqib
 ---
 
 ## What it measures

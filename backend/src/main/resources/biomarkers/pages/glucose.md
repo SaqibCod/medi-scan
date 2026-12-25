@@ -10,8 +10,8 @@ related: []
 sources:
   - title: "Blood Glucose Test — MedlinePlus Medical Test"
     url: https://medlineplus.gov/lab-tests/blood-glucose-test/
-reviewedOn: null
-reviewer: null
+reviewedOn: 2026-11-30
+reviewer: Saqib
 ---
 
 ## What it measures

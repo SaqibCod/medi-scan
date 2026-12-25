@@ -150,6 +150,14 @@ public final class TestProperties {
 				llm.maxRows(), llm.maxSummaryChars(), llm.maxHighlights()));
 	}
 
+	public static MediScanProperties withAllowedOrigin(String allowedOrigin) {
+		MediScanProperties base = defaults();
+		return new MediScanProperties(allowedOrigin, base.session(), base.ratelimit(),
+				base.upload(), base.jobs(), base.extract(), base.ocr(), base.llm(), base.mask(),
+				base.retention(), base.history(), base.trends(), base.admin(), base.chat(),
+				base.embedding(), base.rag());
+	}
+
 	public static MediScanProperties withJobs(int workers, int queueCapacity) {
 		MediScanProperties base = defaults();
 		return new MediScanProperties(base.allowedOrigin(), base.session(), base.ratelimit(),
