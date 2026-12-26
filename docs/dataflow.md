@@ -49,8 +49,9 @@ Each report's data changes form as it moves through the pipeline.
 | # | Stage | Data form | Where it lives | Contains personal data? | Lifetime |
 |---|---|---|---|---|---|
 | 1 | Upload | File bytes (PDF/image) or text | Temp file on EC2 disk | Possibly | Deleted right after step 2, even on failure |
-| 2 | Extraction | Raw text (String) | JVM memory only | Possibly | Dropped right after step 3 |
-| 3 | Masking | Masked text | `report_text` table | No (best-effort) | Report lifetime |
+| 1b | OCR preparation | Prepared grayscale PNG (images and scanned pages only) | Temp file on EC2 disk, and a decoded image in JVM memory while it is written | Possibly | Deleted as soon as the page is OCR'd, even on failure |
+| 2 | Extraction | Raw text (String), plus per-word OCR confidence when OCR ran | JVM memory only | Possibly | Dropped right after step 3 (confidence is kept until validation, step 5) |
+| 3 | Masking | Masked text | JVM memory until the report is DONE, then the `report_text` table | No (best-effort) | Report lifetime |
 | 4 | Step-1 LLM | Extraction JSON from the model | JVM memory only | No | Dropped after step 5 |
 | 5 | Validation | Validated biomarker rows + `collected_on` | `biomarker`, `report` tables | No | Report lifetime |
 | 6 | Step-2 LLM | Summary + highlights | `report_summary` table | No | Report lifetime |
@@ -76,7 +77,7 @@ Each report's data changes form as it moves through the pipeline.
 | Data | Where it lives | Contents | Lifetime |
 |---|---|---|---|
 | Daily LLM cap | `llm_usage(day, calls)` | One counter per day | 90 days |
-| Daily stats | `daily_stats(day, …)` | Counts only: tokens, reports created and failed, rate-limit rejections, masking conflicts | 90 days |
+| Daily stats | `daily_stats(day, …)` | Counts only: tokens, reports created and failed, rate-limit rejections, masking conflicts, values OCR read with low confidence, and how chat answers finished (answers, cache hits, declines, not-in-context, number-guard stops) | 90 days |
 | Failures by code | `daily_failure(day, code, count)` | Counts only | 90 days |
 | Processing time | `daily_processing(day, source_type, total_ms, count)` | Totals only | 90 days |
 
@@ -112,6 +113,8 @@ sequenceDiagram
 **Details**
 - **When it runs:** lazily, on the first guest action that needs it (an upload, picking a sample, or the history list), and only if the tab isn't signed in and has no guest token. Page loads and browsing the biomarker pages don't create sessions.
 - **New tab:** `sessionStorage` is per tab, so a guest's new tab gets its own guest session the first time it needs one.
+- **Single flight:** concurrent callers that all need a session share one in-flight `POST /api/sessions`. Two parallel creates would burn two of the 20-per-hour allowance and leave one session owning nothing.
+- **On `401 SESSION_INVALID`:** the client drops the stored token, clears every cached report from its query cache, and tells the page. Those reports belonged to the session that just went away, so showing them again would mean showing a report id that now resolves to nothing. A page that was displaying one shows the "Guest session ended" screen; an upload just creates a new session and retries once.
 
 ### 3.2 Google sign-in (with claiming guest reports)
 
@@ -152,7 +155,7 @@ sequenceDiagram
 - **In-flight reports:** reports that are still `PENDING` or `PROCESSING` are claimed too. The background job writes by report id, so it doesn't matter who owns the report when the job finishes.
 - **ID token handling:** the Google ID token is discarded after verification. It is never stored or logged.
 - **Stored identity:** only `sub` and the display name are copied from the token. The email and photo claims are ignored.
-- **Admin role:** set on every sign-in from config. Removing a `sub` from `ADMIN_GOOGLE_SUBS` downgrades that user on their next sign-in. Their current access token keeps its role for up to 15 minutes.
+- **Admin role:** recomputed from `ADMIN_GOOGLE_SUBS` on every sign-in **and on every refresh** (3.4), and written back to `app_user` when it has changed. A config change therefore applies within one access token lifetime (15 minutes) without the user signing in again: adding a `sub` promotes them on their next refresh, removing one demotes them. The access token they already hold keeps its old role until it expires.
 
 ### 3.3 New tabs and returning visits (auto sign-in)
 
@@ -165,6 +168,8 @@ sequenceDiagram
     participant A as API
 
     B->>B: Load page, auth state = RESOLVING
+    B->>B: Duplicated-tab check (BroadcastChannel, ≤150 ms)
+    Note over B: A copied tab drops the<br/>inherited refresh token here
     alt sessionStorage has a refresh token (reload)
         B->>A: POST /api/auth/refresh
         A-->>B: 200 new tokens
@@ -186,6 +191,8 @@ sequenceDiagram
 **Details**
 - **Auth states:** the client has three: `RESOLVING`, `SIGNED_IN`, and `GUEST`. Report pages and the history list wait while it's `RESOLVING`, so a report opened in a new tab isn't fetched as a guest and wrongly returns 404.
 - **One family per tab:** each tab signs in separately and gets its own refresh-token family. Tabs never share a refresh token, so tabs can't race each other on refresh, and reuse detection stays simple.
+- **Duplicated tabs, the one case that breaks that:** "Duplicate tab" — and Safari's "Open in New Tab" from a tab's own context menu — copies `sessionStorage`, so the new tab opens already holding the original's refresh token. Nothing in the page asked for it and nothing in the server can tell the two apart: whichever tab refreshes second is rotating a token that has already been used, which revokes the family and signs the user out of both tabs. So each tab does one check before it touches its tokens. On start it announces its own tab id on the `ms-auth` `BroadcastChannel` and waits briefly, at most 150 ms, for an answer. An answer means another live tab already owns that id, so this tab is the copy: it deletes `ms.refresh` and continues at the "no tokens" branch above, which signs it in again under a family of its own. Silence means it is the only tab holding that id and it keeps its token. The handshake carries a tab id and nothing else — no token, no user, no report id — and a tab never answers its own announcement, so a single tab can't mistake itself for a duplicate. Where `BroadcastChannel` is missing the check cannot run; the tab keeps its token and a duplicate costs one sign-out, the behaviour before the guard existed.
+- **The guest token is not affected:** a guest session token is a shared 24-hour credential with no rotation and no reuse detection, so two tabs holding one is harmless. `ms.guest` survives the check.
 - **Guest claim:** a new tab has no guest token, so there's nothing to claim. The `guestSessionToken` field is only sent when a guest in the same tab clicks "Sign in with Google".
 - **When auto sign-in doesn't happen:** Google may skip it, for example when the browser doesn't support FedCM, when the prompt is paused after a recent dismissal, or when the user has several Google accounts. The tab then becomes `GUEST` with the normal sign-in button. Nothing breaks.
 - **Cost on the server:** each auto sign-in is one `POST /api/auth/google`, counted against the per-IP limit of 10 per minute. That's enough for normal tab-opening. Extra refresh-token rows are removed by the retention job (9.2).
@@ -222,10 +229,10 @@ sequenceDiagram
 - **Atomic swap:** revoking the old token and inserting the new one happen in one transaction. A conditional `UPDATE … WHERE revoked_at IS NULL` makes sure only one of two racing requests wins. The loser is treated as reuse.
 - **Which errors trigger a refresh:** the client refreshes once on either `TOKEN_EXPIRED` or `TOKEN_INVALID`. `TOKEN_INVALID` covers access tokens signed with a key that has since been rotated out (3.7). The refresh token doesn't depend on the signing key, so the refresh still works.
 - **One refresh at a time per tab:** the client runs one refresh at a time and makes other failed calls wait for it. Without this, two parallel refreshes look like reuse and sign the user out.
-- **No cross-tab races:** each tab has its own `sessionStorage` and its own family (3.3), so tabs never refresh the same token.
+- **No cross-tab races:** each tab has its own `sessionStorage` and its own family (3.3), so tabs never refresh the same token. The one way two tabs can end up holding one token is "Duplicate tab", which copies `sessionStorage`; the duplicated-tab check in 3.3 drops the copy before either tab refreshes, so this stays true in practice rather than only by design.
 - **One retry only:** if the retried call fails again with 401, the client stops and shows the user as signed out instead of looping.
 - **Family lifetime:** a family can't outlive 30 days from the original sign-in. After that, refresh fails and the user signs in again.
-- **Proactive refresh:** the client may refresh a minute before `accessTokenExpiresAt` instead of waiting for a 401.
+- **Proactive refresh:** the client refreshes 60 seconds before `accessTokenExpiresAt` instead of waiting for a 401. It is the same single-flight refresh as the reactive one, so a proactive refresh and a 401 arriving together still produce one call. A tab whose timer fires while it is hidden refreshes on the same schedule — the token expires whether anyone is looking or not — and a refresh that fails here is handled exactly like a failed reactive one.
 - **On page load:** if `sessionStorage` has a refresh token, the client refreshes before making other calls, to get an access token into memory.
 
 ### 3.5 Logout (every tab)
@@ -253,6 +260,8 @@ sequenceDiagram
 - **Each tab revokes its own family.** Refresh tokens never leave the tab they belong to, not even over the `BroadcastChannel`. The message only says "logout".
 - **Why `disableAutoSelect()`:** without it, Google auto sign-in would sign the user straight back in on the next page load. After logout, the next sign-in needs a click.
 - **Closed tabs:** tabs that were already closed have no token left to revoke. Their families expire on their own within 7 days, and nothing in the browser can use them.
+- **Tabs with nothing to revoke:** a tab that is already a guest, or one that dropped an inherited refresh token in the duplicated-tab check (3.3), skips the logout call and just clears its state and calls `disableAutoSelect()`. There is no token to send and no family of its own to end.
+- **The same channel, two messages:** `ms-auth` carries the `"logout"` message and the 3.3 tab-id handshake, and neither carries a token or anything about the user. A tab ignores a message shape it doesn't recognise.
 - **Back to guest:** after logout, the tabs are guests. A guest session is created lazily if the user does something that needs one.
 - **Access tokens:** not revoked on the server, because they're stateless. They stop working within 15 minutes, and every tab has already deleted its copy.
 
@@ -278,17 +287,20 @@ flowchart TD
     AD -->|"User without ADMIN"| F403["403 FORBIDDEN"]
     AD -->|"Guest or Anonymous"| F401a["401 AUTH_REQUIRED"]
     RT -->|"/api/me/**, /api/trends/**"| U1{"User?"}
-    U1 -->|"yes"| OK
+    U1 -->|"yes"| UX{"Bearer: user row<br/>still exists?"}
     U1 -->|"no"| F401a
     RT -->|"/api/reports/**"| U2{"User or Guest?"}
-    U2 -->|"yes"| OK
+    U2 -->|"yes"| UX
     U2 -->|"no"| F401b["401 SESSION_INVALID"]
+    UX -->|"yes, or caller is a guest"| OK
+    UX -->|"no: account deleted"| F401a
     RT -->|"public routes"| OK
 ```
 
 **Details**
-- **Bearer validation:** done by Spring Security's OAuth2 resource server, with no database lookup. The signing key is picked by the token's `kid` (3.7).
-- **Guest tokens:** handled by a custom filter placed before it.
+- **Bearer validation:** done by Spring Security's OAuth2 resource server. Signature, issuer, audience, and expiry are checked with no database lookup, and the signing key is picked by the token's `kid` (3.7).
+- **User-existence check:** resolving a bearer principal into an `OwnerRef` adds one primary-key lookup on `app_user`. If the row is gone, the request fails with `401 AUTH_REQUIRED` instead of being handled for a user who no longer exists. This is what makes account deletion take effect immediately rather than after the access token expires (8.1), and it stops an upload from hitting a foreign-key error. It is the only database read the bearer path performs, it is not a token lookup, and it applies to bearer callers only — a guest `OwnerRef` needs no extra check, because the session lookup in the guest filter already proved the session exists.
+- **Guest tokens:** handled by a custom filter placed after the bearer filter, which declines to act when an `Authorization` header is present.
 - **No fallback:** a bad bearer token fails the request immediately. The server never falls back to the guest token.
 - **Owner reference:** handlers receive an `OwnerRef`, either `USER(userId)` or `GUEST(sessionId)`. Every report repository method takes it, so report queries can't be written without an owner filter:
   - **User:** `WHERE id = ? AND user_id = ? AND expires_at > now()`
@@ -378,23 +390,22 @@ flowchart TD
     S["Job starts<br/>status = PROCESSING"] --> T{"Source type?"}
     T -->|"text / sample"| RT["Use text as is"]
     T -->|"PDF"| PDF["PDFBox text extraction"]
-    T -->|"image"| OCR["Tesseract OCR<br/>one job at a time"]
+    T -->|"image"| PREP["Check pixel size from the header<br/>EXIF rotate, grayscale, scale<br/>write a temp PNG"]
+    PREP --> OCR["tesseract child process<br/>one at a time, TSV out<br/>text + per-word confidence"]
     PDF --> CHK{"Enough text<br/>on each page?"}
     CHK -->|"yes"| RT
-    CHK -->|"no, scanned"| RENDER["Render page at 300 DPI"] --> OCR
+    CHK -->|"no, scanned"| RENDER["Render page at 300 DPI, grayscale"] --> OCR
     OCR --> RT
-    RT --> DEL["Delete temp file"]
+    RT --> DEL["Delete temp files"]
     DEL --> MASK["Mask personal data<br/>regex + OpenNLP"]
     MASK --> INT["Value integrity check"]
-    INT --> SAVE1[("Save report_text")]
-    SAVE1 --> CAP{"Daily LLM cap<br/>reached?"}
+    INT --> CAP{"Daily LLM cap<br/>reached?"}
     CAP -->|"yes"| FAIL["status = FAILED<br/>error = CAPACITY"]
     CAP -->|"no"| L1["Step-1 LLM call<br/>biomarkers + collection date"]
-    L1 --> V["Validate in code<br/>value in source, parse numbers,<br/>recompute flags, parse date"]
-    V --> SAVE2[("Save biomarkers + collected_on")]
-    SAVE2 --> L2["Step-2 LLM call<br/>summary from validated data"]
-    L2 --> SAVE3[("Save report_summary")]
-    SAVE3 --> DONE["status = DONE"]
+    L1 --> V["Validate in code<br/>value in source, parse numbers,<br/>recompute flags, parse date,<br/>low-confidence OCR values → UNKNOWN"]
+    V --> L2["Step-2 LLM call<br/>summary from validated data"]
+    L2 --> SAVE[("One transaction:<br/>report_text + biomarkers +<br/>collected_on + report_summary")]
+    SAVE --> DONE["status = DONE"]
     DONE --> STATS[("Update daily stats<br/>counts and timing only")]
     FAIL --> STATS
 ```
@@ -402,7 +413,13 @@ flowchart TD
 **Step details**
 
 1. **Extraction.** The job picks a path by source type. Scanned PDF pages are detected per page (for example, fewer than 50 characters of text) so mixed PDFs work too. OCR is guarded by a semaphore with one permit.
-2. **Temp file deletion.** Happens right after extraction in a `finally` block.
+   - **How OCR runs.** The `tesseract` program is started as a child process, with its arguments as a list and no shell, and asked for TSV on stdout. One run gives both the text and a confidence for every word. The process gets a per-page timeout and the report gets a whole-OCR time budget; its stdout is capped, and it is killed if it exceeds either. Nothing about it reaches the log but the exit code, the timing, the word count and the mean confidence.
+   - **Images.** The pixel size is read from the file header before anything is decoded, so a small file that would expand to gigabytes never gets decoded: over the pixel cap is `UNREADABLE`. The image is then EXIF-rotated, converted to grayscale, scaled into the range Tesseract reads best, and written as a temp PNG. Images are never sent to a model — only the OCR text, after masking.
+   - **Scanned and mixed PDFs.** Each low-text page is rendered at 300 DPI in grayscale and OCR'd in place, so page order is kept. More low-text pages than the OCR page limit is `DOCUMENT_TOO_LONG`. A page whose mean confidence is below the floor counts as empty rather than feeding garbage to the model. The length rules then apply to the combined text as before.
+   - **Which text came from where.** The report stores `text_source`: `TEXT_LAYER` when no page was OCR'd, `OCR` when every page with text was, `MIXED` otherwise. It is written in the final transaction with `DONE`, so a failed report has none. A report created before Phase 4 has none either, and the API reports it as `TEXT_LAYER`, which is what it was.
+   - **When OCR is off** (`OCR_ENABLED=false`, or the `local` profile with no `tesseract` on the box): images are rejected at upload with `415 UNSUPPORTED_FILE_TYPE`, and a PDF with no usable text layer has nowhere to fall back to, so the job fails with `UNREADABLE`.
+   - **No new failure codes.** An unreadable or over-large image is `UNREADABLE`, too many scanned pages is `DOCUMENT_TOO_LONG`, and a timeout, an output overrun or a non-zero exit is `EXTRACTION_FAILED`.
+2. **Temp file deletion.** Happens right after extraction in a `finally` block. This covers the prepared PNGs and rendered pages as well as the upload itself.
 3. **Masking.**
    - Regex rules run first, then OpenNLP.
    - Date masking only applies next to birth-date labels ("DOB", "Date of Birth"), so the collection date survives for trends.
@@ -417,9 +434,10 @@ flowchart TD
    - Rows whose `rawValue` isn't in the masked text are dropped.
    - Numbers are re-parsed from the raw strings, and flags are recomputed.
    - `collectedOn` is kept only if it parses as a real date that appears in the masked text and isn't in the future. Otherwise it's `null`.
+   - **On an OCR or mixed report,** each surviving value is looked up in the per-word confidence from the OCR run. A value whose characters were read below the confidence threshold keeps its printed text but gets `UNKNOWN` and no `numericValue`, so it never reaches a trend line. A low-confidence reference range loses `refLow` and `refHigh` (and so also gives `UNKNOWN`), and a low-confidence collection date becomes `null`. The count of such rows is recorded as a number in the daily stats. A misread digit must not produce a confident flag.
    - If zero rows survive, the job fails with `NO_RESULTS_FOUND`.
 7. **Step-2 LLM call.** Input is only the validated biomarker list as JSON. The model writes the summary and picks highlights only from rows flagged `LOW` or `HIGH`.
-8. **Saving.** Steps 5–7 save in one transaction, so a report is never left with biomarkers but no summary.
+8. **Saving.** The masked text, the biomarkers, `collected_on`, the summary, and `status = DONE` are all written in one transaction at the end, so a report is never left with biomarkers but no summary. Until that transaction commits, the masked text exists only in JVM memory, which means **a report that fails stores no text at all**.
 9. **Deleted mid-job.** If the report was deleted while processing (by the user, by account deletion, or by expiry), the save finds no row. The job stops without writing anything.
 10. **Stats.** Daily counters are updated with counts and timing only.
 
@@ -442,6 +460,7 @@ stateDiagram-v2
 | Code | Meaning | What the user sees |
 |---|---|---|
 | `UNREADABLE` | No usable text found, even after OCR | "We couldn't read text from this file. Try a clearer image." |
+| `DOCUMENT_TOO_LONG` | Extracted text is over the length or page limit | "This document is too long to process. Try a shorter report." |
 | `NO_RESULTS_FOUND` | No lab values survived validation | "We didn't find lab results in this document." |
 | `EXTRACTION_FAILED` | Model output invalid twice | "Something went wrong reading the results. Please try again." |
 | `CAPACITY` | Daily LLM cap reached mid-job | "The demo has hit today's limit. Try again tomorrow." |
@@ -497,23 +516,64 @@ sequenceDiagram
     B->>A: POST /api/reports/{id}/chat { question, history }
     A->>A: Authenticate, chat rate limit (per user or per IP)
     A->>D: Load report by id + owner, require status DONE
-    A->>A: Check Caffeine cache (reportId + normalized question)
+    A->>A: Mask the question and each history turn
+    A->>A: Check Caffeine cache (only when history is empty)
     alt cache hit
         A-->>B: SSE meta (cached), tokens, sources, done
     else cache miss
-        A->>D: Increment daily LLM cap
-        A->>E: Embed question
+        A->>D: Increment daily LLM cap (embed)
+        A->>E: Embed the masked question
         A->>D: Top 4 biomarker page chunks by similarity
         A->>D: Load masked text + biomarkers
+        A->>D: Increment daily LLM cap (chat)
         A->>L: Prompt = rules + report + results + references + last 6 turns + question
         A-->>B: SSE meta
         L-->>A: Token stream
+        A->>A: Read the decision tag, then check each sentence
         A-->>B: SSE token events
         A-->>B: SSE sources, then done with finishReason
         A->>D: Update daily stats (token counts)
-        A->>A: Store answer in cache
+        A->>A: Store answer in cache (only when history was empty)
     end
 ```
+
+**Five things happen between the model and the browser.** They are what makes a
+streamed answer safe to show, and they are listed in the order they run.
+
+1. **Typed text is masked first.** The question and every history turn go through
+   the same personal-data rules as report text — email, phone, SSN, identifier
+   and date-of-birth patterns — before anything else looks at them. There is no
+   name model on this path: a typed question rarely carries the labels the name
+   rules need, and running the model over it would mangle test names. Nothing
+   typed is logged or stored, masked or not.
+2. **A decision tag opens every answer.** The model is told to start with exactly
+   one of `[[ANSWER]]`, `[[DECLINE]]` or `[[NOT_IN_CONTEXT]]`. The server reads
+   it, strips it, and maps it to the `finishReason` the contract requires.
+   A missing tag is treated as `[[ANSWER]]` and counted. The tag never reaches
+   the browser, and a tag repeated later in the text is removed too.
+3. **The answer is buffered into sentences, not forwarded token by token.**
+   A sentence ends at `.`, `!` or `?` followed by a space or newline, at a blank
+   line, or at the end of the stream. A decimal point inside a number is not a
+   sentence end, and a list item counts as one sentence.
+4. **Every sentence passes a number guard before it is sent.** The allowed set is
+   built from this report: the numbers in its values and printed reference
+   ranges, the numbers in its masked text, the flag counts, the collection date,
+   and small list markers. A sentence holding any other number stops the answer —
+   the model stream is cancelled, one closing `token` event explains that, and
+   `sources` and `done {COMPLETE}` still follow. A stopped answer is never
+   cached. Only the count is logged, never the sentence. The curated pages carry
+   no numeric ranges, so they add nothing to the allowed set.
+5. **The cache is for first questions only.** A question arrives with an empty
+   `history` or it does not. If it does, the normalized question is looked up
+   before any quota is spent, and a hit replays the stored answer with
+   `meta.cached = true` at no model and no embedding cost. If it does not, the
+   model answers. That is why **the embedding call only happens on a cache
+   miss**: the lookup is a string key, not a vector search.
+
+The guard catches an invented *number*. It cannot catch a wrong *word* — calling
+a normal value high. The prompt tells the model to trust the flags in
+`<results>` rather than judge values itself, and the chat evaluation measures
+flag contradictions directly (`docs/evaluation.md`).
 
 **Prompt layout** (in this order):
 
@@ -522,7 +582,13 @@ sequenceDiagram
 3. **Validated results:** `<results>` biomarker JSON `</results>`. The model is told to trust these flags over its own reading.
 4. **Reference pages:** `<reference>` the retrieved chunks, each with its page slug `</reference>`.
 5. **Recent history:** the last 6 turns from the client, capped at about 1,500 tokens.
-6. **The question.**
+6. **The question**, masked.
+
+**Delimiters hold.** `<` and `>` are escaped inside every data block, so no
+report, chunk, history turn or question can close a tag and start giving
+instructions. The model has no tools, so the worst an injected instruction can
+do is change the words of one answer — and that answer still passes the number
+guard before any of it is sent.
 
 **Event format:** `meta`, `token`, `sources`, `done` (with `finishReason`), and `error` are defined in `docs/api-contract.md` section 4.4.
 
@@ -568,6 +634,7 @@ flowchart TD
 - **Normalized test name:** lowercase, with punctuation and repeated spaces removed. It is computed in code at save time and stored in `biomarker.test_name_norm`, so trend queries can use an index.
 - **Units:** values are never converted between units. Each unit becomes its own chart series.
 - **Marker picker:** `GET /api/trends/markers` runs one grouped query: markers present in at least two `DONE` reports for this user.
+- **Point cap:** each series returns at most the 100 most recent points, still sorted oldest first.
 - **Expired reports:** trend points disappear when their report expires after 30 days. The UI says "History is kept for 30 days".
 
 ---
@@ -591,7 +658,7 @@ sequenceDiagram
 ```
 
 - **In-flight jobs:** jobs for deleted reports stop on their next save, because the row is gone (4.2, step 9).
-- **Access token:** it would still pass signature checks for up to 15 minutes. Every user-scoped query finds nothing, and `/api/me` returns `401 AUTH_REQUIRED` once the user row is gone.
+- **Access token:** it still passes signature checks for up to 15 minutes, but it stops working immediately. Every authenticated bearer request checks that the user row still exists before it resolves an `OwnerRef` (3.6), so a deleted account gets `401 AUTH_REQUIRED` on every endpoint, not an empty result. That check costs one primary-key lookup, and it also stops an upload from failing on a foreign key to a user that no longer exists.
 
 ### 8.2 Admin stats
 
@@ -609,6 +676,9 @@ sequenceDiagram
 ```
 
 - **What it reads:** only counters and counts. No report rows, report ids, user ids, or names are returned.
+- **What it returns:** per day and summed over the range — LLM calls and tokens, reports created and failed, rate-limit rejections, masking conflicts, the five chat counters (`answers`, `cacheHits`, `declined`, `notInContext`, `numberStops`) and `ocrLowConfidenceValues`; plus failures by code, average processing time by source, user counts and stored-report counts. Contract section 6 has the shape.
+- **The chat and OCR counters are the safety numbers.** `numberStops` counts the answers the number guard stopped (flow D), and `ocrLowConfidenceValues` counts the values OCR read too unclearly to flag (flow B). Both have been written since Phases 5 and 4; the admin endpoint started returning them in contract 2.7, which is the only way anyone sees them.
+- **Counting an answer is not recording one.** The chat counters say how an answer finished. The question, the answer, the history and the retrieved chunks reach no column here and no response — they never leave memory at all.
 - **Why stats survive retention:** they're stored as daily counters, so they outlive the reports they describe. They're kept for 90 days.
 
 ---
@@ -619,25 +689,32 @@ sequenceDiagram
 
 ```mermaid
 flowchart LR
-    F["content/biomarkers/*.md<br/>bundled in the backend image"] --> H["Hash each file"]
-    H --> CMP{"Hash already<br/>in vector_store?"}
+    F["biomarkers/pages/*.md<br/>bundled in the backend image"] --> R{"reviewedOn set,<br/>or require-reviewed off?"}
+    R -->|"no"| SKIPR["Skip the page"]
+    R -->|"yes"| H["Hash each file"]
+    H --> CMP{"Same hash, model<br/>and size in content_index?"}
     CMP -->|"yes"| SKIP["Skip"]
-    CMP -->|"no"| CH["Split by heading<br/>~500 tokens per chunk"]
+    CMP -->|"no"| CH["Split by H2 heading<br/>~500 tokens per chunk"]
     CH --> EMB["Embed chunks"]
     EMB --> DEL["Delete old chunks for this slug"]
-    DEL --> INS[("Insert into vector_store<br/>metadata: slug, heading, hash")]
+    DEL --> INS[("Insert into vector_store<br/>metadata: slug, title, heading, chunkIndex")]
+    INS --> UPD[("Upsert content_index<br/>hash, model, dimensions, chunk count")]
 ```
 
 **Details**
-- **Startup cost:** content is only re-embedded when a file changes, so restarts don't spend embedding quota.
-- **One source of truth:** the frontend's static pages and the backend's RAG index read the same markdown folder. A small build step copies it into the backend image.
-- **No report data:** `vector_store` only ever holds reference content, so retention doesn't need to touch it.
+- **Startup cost:** content is only re-embedded when a file changes, so restarts don't spend embedding quota. A second start of an unchanged build embeds nothing.
+- **What "changed" means:** `content_index` stores each page's content hash together with the embedding model id and the vector size. A page is re-embedded when its hash differs; **every** page is re-embedded when the model or the size differs, because vectors from two models are not comparable. A page whose file has gone has its chunks deleted.
+- **One source of truth:** `client/content/biomarkers/` is the source. `scripts/sync-biomarker-content.sh` copies the pages and `index.json` into `backend/src/main/resources/biomarkers/`, and a test fails if the two copies differ byte for byte. The backend Docker build only sees `backend/`, so the copy has to exist; the test is what keeps it honest. This is the same arrangement `index.json` already uses.
+- **Only reviewed content in production:** `rag.require-reviewed` is true in `prod` and false in `local`. With it on, a page whose `reviewedOn` is null is not indexed at all, so unreviewed medical text can never reach a live answer. Locally everything is indexed, which is what makes the chat evaluation runnable before review.
+- **Indexing never blocks startup.** It runs after the application is ready, on a single thread. A failure — quota, network, a bad file — logs a WARN and leaves the existing index in place. Chat keeps working with whatever is indexed, including nothing.
+- **Counts only in the logs:** pages scanned, pages skipped, pages embedded, chunks written. Never a chunk, a heading body, or a vector.
+- **No report data:** `vector_store` only ever holds reference content, so retention doesn't need to touch it and it has no owner column.
 
 ### 9.2 Retention cleanup
 
 ```mermaid
 flowchart LR
-    CRON["@Scheduled every 15 min"] --> Q1[("DELETE expired guest sessions")]
+    CRON["@Scheduled every 15 min<br/>(hourly in prod)"] --> Q1[("DELETE expired guest sessions")]
     Q1 --> C1["Cascade: guest reports<br/>and all their data"]
     CRON --> Q2[("DELETE expired user reports")]
     Q2 --> C2["Cascade: report_text,<br/>biomarkers, summaries"]
@@ -651,6 +728,7 @@ flowchart LR
 - **Cascading deletes:** foreign keys use `ON DELETE CASCADE` from both `session` and `app_user`, so one delete removes everything below it.
 - **Read-time check:** every read also filters on `expires_at > now()`, so expired data is never served even if the cleanup job hasn't run yet.
 - **Revoked tokens:** kept for one day after revocation, so reuse can still be detected during that time.
+- **Hourly in production,** by `mediscan.retention.interval-ms` in the `prod` profile. Not a change of mind about how promptly expired data should go — the read-time check above is what guarantees it is never *served*, and the sweep only decides when the rows go. It is a cost rule: production's database suspends after five idle minutes, and each sweep wakes it for that whole window, so 96 sweeps a day would spend about 60 of the plan's 100 compute-hours a month on housekeeping where 24 spend about 15 (`docs/plan.md` 11, P4). The daily jobs are unaffected.
 
 ### 9.3 Rate limit and quota
 
@@ -688,6 +766,7 @@ flowchart TD
 - Raw session tokens or refresh tokens (hashes only); access tokens (not stored at all)
 - Any token in logs, including in exception messages and request logging
 - Any report content in logs. Logs hold ids, status changes, error codes, token counts, and timings only.
+- OCR output, Tesseract's stdout or stderr, and file names. An OCR page logs its exit code, duration, word count and mean confidence, and nothing else.
 
 ---
 

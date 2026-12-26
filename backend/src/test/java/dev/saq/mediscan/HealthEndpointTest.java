@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.health.actuate.endpoint.HealthEndpointGroups;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
@@ -31,6 +32,9 @@ class HealthEndpointTest extends PostgresTestBase {
 	@Autowired
 	ObjectMapper objectMapper;
 
+	@Autowired
+	HealthEndpointGroups healthGroups;
+
 	@Test
 	@DisplayName("is public and reports UP")
 	void reportsUp() throws Exception {
@@ -40,6 +44,43 @@ class HealthEndpointTest extends PostgresTestBase {
 
 		JsonNode body = objectMapper.readTree(result.getResponse().getContentAsString());
 		assertThat(body.get("status").asString()).isEqualTo("UP");
+	}
+
+	@Test
+	@DisplayName("the liveness group is public and reports UP")
+	void livenessReportsUp() throws Exception {
+		// The container's HEALTHCHECK calls this, with no credential, every 30 seconds for as
+		// long as the container runs. SecurityConfig has to permit it explicitly: the rule for
+		// /actuator/health is an exact path match and does not cover the group paths.
+		MvcResult result = mockMvc.perform(get("/actuator/health/liveness")).andReturn();
+
+		assertThat(result.getResponse().getStatus()).isEqualTo(200);
+
+		JsonNode body = objectMapper.readTree(result.getResponse().getContentAsString());
+		assertThat(body.get("status").asString()).isEqualTo("UP");
+	}
+
+	@Test
+	@DisplayName("liveness answers without the database, and /actuator/health still reports it")
+	void livenessExcludesTheDatabase() {
+		// This is the whole reason the group exists. Neon's free compute suspends after five
+		// idle minutes, and a healthcheck on a database-backed endpoint every 30 seconds is
+		// 2,880 queries a day - the database would never sleep and the plan's 100
+		// compute-hours would be gone (docs/plan.md 11, P4).
+		assertThat(healthGroups.getNames()).contains("liveness");
+
+		assertThat(healthGroups.get("liveness").isMember("db"))
+				.as("the liveness group must not include the database")
+				.isFalse();
+		assertThat(healthGroups.get("liveness").isMember("livenessState"))
+				.as("liveness should be the application's own liveness state")
+				.isTrue();
+
+		// And the contract is unchanged: /actuator/health is still the one that knows whether
+		// the database is reachable, and answers 503 when it is not (contract section 7).
+		assertThat(healthGroups.getPrimary().isMember("db"))
+				.as("/actuator/health must still report the database")
+				.isTrue();
 	}
 
 	@Test
